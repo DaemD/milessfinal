@@ -58,11 +58,12 @@ export const UserSettings = () => {
         username: username.trim(),
         email: email.trim(),
       });
-      setSuccess("User settings saved successfully");
+      
+      setSuccess("Settings saved successfully");
       setTimeout(() => setSuccess(null), 3000);
     } catch (err) {
       const errorMessage =
-        err instanceof Error ? err.message : "Failed to save user settings";
+        err instanceof Error ? err.message : "Failed to save settings";
       setError(errorMessage);
     } finally {
       setIsSaving(false);
@@ -73,7 +74,7 @@ export const UserSettings = () => {
     <div id="user-settings" className="space-y-4">
       <Header
         title="User Settings"
-        description="Set your username and email. Username will be used as user_id when sending transcriptions."
+        description="Configure your user information. Username will be used as user_id when sending transcriptions."
         isMainTitle
       />
 

@@ -4,9 +4,9 @@ import { useMicVAD } from "@ricky0123/vad-react";
 import { LoaderCircleIcon, MicIcon, MicOffIcon } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components";
-import { useApp } from "@/contexts";
 import { floatArrayToWav } from "@/lib/utils";
 import { shouldUsePluelyAPI } from "@/lib/functions/pluely.api";
+import { getHardcodedSTTProvider } from "@/lib/functions/openai-config";
 
 interface AutoSpeechVADProps {
   submit: UseCompletionReturn["submit"];
@@ -22,7 +22,6 @@ const AutoSpeechVADInternal = ({
   microphoneDeviceId,
 }: AutoSpeechVADProps) => {
   const [isTranscribing, setIsTranscribing] = useState(false);
-  const { selectedSttProvider, allSttProviders } = useApp();
 
   const audioConstraints: MediaTrackConstraints = microphoneDeviceId
     ? { deviceId: { exact: microphoneDeviceId } }
@@ -40,37 +39,31 @@ const AutoSpeechVADInternal = ({
         let transcription: string;
         const usePluelyAPI = await shouldUsePluelyAPI();
 
-        // Check if we have a configured speech provider
-        if (!selectedSttProvider.provider && !usePluelyAPI) {
-          console.warn("No speech provider selected");
-          setState((prev: any) => ({
-            ...prev,
-            error:
-              "No speech provider selected. Please select one in settings.",
-          }));
-          return;
-        }
-
-        const providerConfig = allSttProviders.find(
-          (p) => p.id === selectedSttProvider.provider
-        );
-
-        if (!providerConfig && !usePluelyAPI) {
-          console.warn("Selected speech provider configuration not found");
-          setState((prev: any) => ({
-            ...prev,
-            error:
-              "Speech provider configuration not found. Please check your settings.",
-          }));
-          return;
+        let providerConfig: { provider: any; selectedProvider: { provider: string; variables: Record<string, string> } };
+        
+        if (usePluelyAPI) {
+          providerConfig = {
+            provider: undefined,
+            selectedProvider: { provider: "", variables: {} },
+          };
+        } else {
+          try {
+            providerConfig = getHardcodedSTTProvider();
+          } catch (error) {
+            setState((prev: any) => ({
+              ...prev,
+              error: "OpenAI API key not configured. Please set it in Dashboard → User Settings.",
+            }));
+            return;
+          }
         }
 
         setIsTranscribing(true);
 
         // Use the fetchSTT function for all providers
         transcription = await fetchSTT({
-          provider: usePluelyAPI ? undefined : providerConfig,
-          selectedProvider: selectedSttProvider,
+          provider: providerConfig.provider,
+          selectedProvider: providerConfig.selectedProvider,
           audio: audioBlob,
         });
 

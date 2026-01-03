@@ -11,6 +11,7 @@ import {
   generateMessageId,
   generateRequestId,
 } from "@/lib";
+import { getHardcodedAIProvider } from "@/lib/functions/openai-config";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 
@@ -51,15 +52,10 @@ export const useChatCompletion = (
   setMessages: (messages: ChatConversation | null) => void
 ) => {
   const {
-    selectedAIProvider,
-    allAiProviders,
     systemPrompt,
     screenshotConfiguration,
     setScreenshotConfiguration,
-    selectedSttProvider,
-    allSttProviders,
     selectedAudioDevices,
-    hasActiveLicense,
   } = useApp();
 
   const [state, setState] = useState<ChatCompletionState>({
@@ -172,23 +168,23 @@ export const useChatCompletion = (
 
         const usePluelyAPI = await shouldUsePluelyAPI();
         // Check if AI provider is configured
-        if (!selectedAIProvider.provider && !usePluelyAPI) {
-          setState((prev) => ({
-            ...prev,
-            error: "Please select an AI provider in settings",
-          }));
-          return;
-        }
-
-        const provider = allAiProviders.find(
-          (p) => p.id === selectedAIProvider.provider
-        );
-        if (!provider && !usePluelyAPI) {
-          setState((prev) => ({
-            ...prev,
-            error: "Invalid provider selected",
-          }));
-          return;
+        let providerConfig: { provider: any; selectedProvider: { provider: string; variables: Record<string, string> } };
+        
+        if (usePluelyAPI) {
+          providerConfig = {
+            provider: undefined,
+            selectedProvider: { provider: "", variables: {} },
+          };
+        } else {
+          try {
+            providerConfig = getHardcodedAIProvider();
+          } catch (error) {
+            setState((prev) => ({
+              ...prev,
+              error: error instanceof Error ? error.message : "OpenAI API key not configured",
+            }));
+            return;
+          }
         }
 
         // Add user message to UI immediately
@@ -223,8 +219,8 @@ export const useChatCompletion = (
         try {
           // Use the fetchAIResponse function with signal
           for await (const chunk of fetchAIResponse({
-            provider: usePluelyAPI ? undefined : provider,
-            selectedProvider: selectedAIProvider,
+            provider: providerConfig.provider,
+            selectedProvider: providerConfig.selectedProvider,
             systemPrompt: systemPrompt || undefined,
             history: messageHistory,
             userMessage: input,
@@ -373,8 +369,6 @@ export const useChatCompletion = (
     [
       state.input,
       state.attachedFiles,
-      selectedAIProvider,
-      allAiProviders,
       systemPrompt,
       messages,
       conversationId,
@@ -703,8 +697,6 @@ export const useChatCompletion = (
     captureScreenshot,
     isScreenshotLoading,
     messagesEndRef,
-    selectedSttProvider,
-    allSttProviders,
     selectedAudioDevices,
   };
 };

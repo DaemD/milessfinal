@@ -1,6 +1,8 @@
 import { InfoIcon, MicIcon } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger, Button } from "@/components";
 import { useApp } from "@/contexts";
+import { safeLocalStorage } from "@/lib/storage";
+import { STORAGE_KEYS } from "@/config";
 
 interface ChatAudioProps {
   micOpen: boolean;
@@ -17,8 +19,9 @@ export const ChatAudio = ({
   setIsRecording,
   disabled,
 }: ChatAudioProps) => {
-  const { selectedSttProvider, pluelyApiEnabled } = useApp();
-  const isProviderConfigured = pluelyApiEnabled || selectedSttProvider.provider;
+  const { pluelyApiEnabled } = useApp();
+  const apiKey = safeLocalStorage.getItem(STORAGE_KEYS.OPENAI_API_KEY);
+  const isProviderConfigured = pluelyApiEnabled || !!apiKey;
 
   const handleMicClick = () => {
     if (!isProviderConfigured) {

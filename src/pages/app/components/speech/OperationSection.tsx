@@ -67,7 +67,7 @@ export const OperationSection = ({
       return;
     }
     try {
-      const graphUrl = `https://meetpmap.vercel.app/?user_id=${encodeURIComponent(username)}`;
+      const graphUrl = `https://graph.miless.app/?user_id=${encodeURIComponent(username)}`;
       await openUrl(graphUrl);
     } catch (error) {
       console.error("Failed to open graph URL:", error);

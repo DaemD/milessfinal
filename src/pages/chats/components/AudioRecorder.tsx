@@ -2,7 +2,7 @@ import { useState, useRef, useEffect } from "react";
 import { Button } from "@/components";
 import { AudioVisualizer } from "@/pages/app/components/speech/audio-visualizer";
 import { shouldUsePluelyAPI, fetchSTT } from "@/lib";
-import { useApp } from "@/contexts";
+import { getHardcodedSTTProvider } from "@/lib/functions/openai-config";
 import { StopCircle, Send } from "lucide-react";
 
 interface AudioRecorderProps {
@@ -16,7 +16,6 @@ export const AudioRecorder = ({
   onTranscriptionComplete,
   onCancel,
 }: AudioRecorderProps) => {
-  const { selectedSttProvider, allSttProviders } = useApp();
   const [audioStream, setAudioStream] = useState<MediaStream | null>(null);
   const [isTranscribing, setIsTranscribing] = useState(false);
   const [duration, setDuration] = useState(0);
@@ -108,13 +107,24 @@ export const AudioRecorder = ({
       const audioBlob = new Blob(chunks, { type: mimeType });
 
       const usePluelyAPI = await shouldUsePluelyAPI();
-      const provider = allSttProviders.find(
-        (p) => p.id === selectedSttProvider.provider
-      );
+      let providerConfig: { provider: any; selectedProvider: { provider: string; variables: Record<string, string> } };
+      
+      if (usePluelyAPI) {
+        providerConfig = {
+          provider: undefined,
+          selectedProvider: { provider: "", variables: {} },
+        };
+      } else {
+        try {
+          providerConfig = getHardcodedSTTProvider();
+        } catch (error) {
+          throw new Error("OpenAI API key not configured. Please set it in Dashboard → User Settings.");
+        }
+      }
 
       const text = await fetchSTT({
-        provider: usePluelyAPI ? undefined : provider,
-        selectedProvider: selectedSttProvider,
+        provider: providerConfig.provider,
+        selectedProvider: providerConfig.selectedProvider,
         audio: audioBlob,
       });
 

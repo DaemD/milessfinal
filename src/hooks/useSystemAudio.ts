@@ -5,6 +5,7 @@ import { listen } from "@tauri-apps/api/event";
 import { fetch as tauriFetch } from "@tauri-apps/plugin-http";
 import { useApp } from "@/contexts";
 import { fetchSTT, fetchAIResponse } from "@/lib/functions";
+import { getHardcodedSTTProvider, getHardcodedAIProvider } from "@/lib/functions/openai-config";
 import {
   DEFAULT_QUICK_ACTIONS,
   DEFAULT_SYSTEM_PROMPT,
@@ -20,6 +21,7 @@ import {
   generateMessageId,
 } from "@/lib";
 import { Message } from "@/types/completion";
+import { TYPE_PROVIDER } from "@/types";
 import { getUserSettings } from "@/lib/database/user-settings.action";
 
 // VAD Configuration interface matching Rust
@@ -103,10 +105,6 @@ export function useSystemAudio() {
   const [contextContent, setContextContent] = useState<string>("");
 
   const {
-    selectedSttProvider,
-    allSttProviders,
-    selectedAIProvider,
-    allAiProviders,
     systemPrompt,
     selectedAudioDevices,
   } = useApp();
@@ -267,28 +265,25 @@ export function useSystemAudio() {
             const audioBlob = new Blob([bytes], { type: "audio/wav" });
 
             const usePluelyAPI = await shouldUsePluelyAPI();
-            if (!selectedSttProvider.provider && !usePluelyAPI) {
-              setError("No speech provider selected.");
-              return;
-            }
-
-            const providerConfig = allSttProviders.find(
-              (p) => p.id === selectedSttProvider.provider
-            );
-
-            if (!providerConfig && !usePluelyAPI) {
-              setError("Speech provider config not found.");
-              return;
-            }
-
             setIsProcessing(true);
 
-            // Add timeout wrapper for STT request (30 seconds)
-            const sttPromise = fetchSTT({
-              provider: providerConfig,
-              selectedProvider: selectedSttProvider,
-              audio: audioBlob,
-            });
+            let sttPromise: Promise<string>;
+            if (usePluelyAPI) {
+              // Use Pluely API if enabled
+              sttPromise = fetchSTT({
+                provider: undefined,
+                selectedProvider: { provider: "", variables: {} },
+                audio: audioBlob,
+              });
+            } else {
+              // Use hardcoded OpenAI Whisper
+              const { provider, selectedProvider } = getHardcodedSTTProvider();
+              sttPromise = fetchSTT({
+                provider,
+                selectedProvider,
+                audio: audioBlob,
+              });
+            }
 
             const timeoutPromise = new Promise<string>((_, reject) => {
               setTimeout(
@@ -388,8 +383,6 @@ export function useSystemAudio() {
     };
   }, [
     capturing,
-    selectedSttProvider,
-    allSttProviders,
     conversation.messages.length,
   ]);
 
@@ -539,23 +532,21 @@ export function useSystemAudio() {
         let fullResponse = "";
 
         const usePluelyAPI = await shouldUsePluelyAPI();
-        if (!selectedAIProvider.provider && !usePluelyAPI) {
-          setError("No AI provider selected.");
-          return;
-        }
-
-        const provider = allAiProviders.find(
-          (p) => p.id === selectedAIProvider.provider
-        );
-        if (!provider && !usePluelyAPI) {
-          setError("AI provider config not found.");
-          return;
+        let providerConfig: { provider: TYPE_PROVIDER | undefined; selectedProvider: { provider: string; variables: Record<string, string> } };
+        
+        if (usePluelyAPI) {
+          providerConfig = {
+            provider: undefined,
+            selectedProvider: { provider: "", variables: {} },
+          };
+        } else {
+          providerConfig = getHardcodedAIProvider();
         }
 
         try {
           for await (const chunk of fetchAIResponse({
-            provider: usePluelyAPI ? undefined : provider,
-            selectedProvider: selectedAIProvider,
+            provider: providerConfig.provider,
+            selectedProvider: providerConfig.selectedProvider,
             systemPrompt: prompt,
             history: previousMessages,
             userMessage: transcription,
@@ -598,7 +589,7 @@ export function useSystemAudio() {
         // No auto-restart - user manually controls when to start next recording
       }
     },
-    [selectedAIProvider, allAiProviders, conversation.messages]
+    [conversation.messages]
   );
 
   const startCapture = useCallback(async () => {

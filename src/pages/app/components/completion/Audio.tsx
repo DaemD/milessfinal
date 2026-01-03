@@ -3,6 +3,8 @@ import { Popover, PopoverContent, PopoverTrigger, Button } from "@/components";
 import { AutoSpeechVAD } from "./AutoSpeechVad";
 import { UseCompletionReturn } from "@/types";
 import { useApp } from "@/contexts";
+import { safeLocalStorage } from "@/lib/storage";
+import { STORAGE_KEYS } from "@/config";
 
 export const Audio = ({
   micOpen,
@@ -12,10 +14,9 @@ export const Audio = ({
   submit,
   setState,
 }: UseCompletionReturn) => {
-  const { selectedSttProvider, pluelyApiEnabled, selectedAudioDevices } =
-    useApp();
-
-  const speechProviderStatus = selectedSttProvider.provider;
+  const { pluelyApiEnabled, selectedAudioDevices } = useApp();
+  const apiKey = safeLocalStorage.getItem(STORAGE_KEYS.OPENAI_API_KEY);
+  const speechProviderStatus = !!apiKey;
 
   return (
     <Popover open={micOpen} onOpenChange={setMicOpen}>
@@ -59,13 +60,11 @@ export const Audio = ({
               <>
                 <div className="mt-2 flex flex-row gap-1 items-center text-orange-600">
                   <InfoIcon size={16} />
-                  {selectedSttProvider.provider ? null : (
-                    <p>PROVIDER IS MISSING</p>
-                  )}
+                  <p>API KEY IS MISSING</p>
                 </div>
 
                 <span className="block mt-2">
-                  Please go to settings and configure your speech provider to
+                  Please go to Dashboard → User Settings and configure your OpenAI API key to
                   enable voice input.
                 </span>
               </>

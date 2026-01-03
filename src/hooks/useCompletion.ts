@@ -15,6 +15,7 @@ import {
   generateRequestId,
   getResponseSettings,
 } from "@/lib";
+import { getHardcodedAIProvider } from "@/lib/functions/openai-config";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 
@@ -54,8 +55,6 @@ interface CompletionState {
 
 export const useCompletion = () => {
   const {
-    selectedAIProvider,
-    allAiProviders,
     systemPrompt,
     screenshotConfiguration,
     setScreenshotConfiguration,
@@ -180,24 +179,23 @@ export const useCompletion = () => {
         let fullResponse = "";
 
         const usePluelyAPI = await shouldUsePluelyAPI();
-        // Check if AI provider is configured
-        if (!selectedAIProvider.provider && !usePluelyAPI) {
-          setState((prev) => ({
-            ...prev,
-            error: "Please select an AI provider in settings",
-          }));
-          return;
-        }
-
-        const provider = allAiProviders.find(
-          (p) => p.id === selectedAIProvider.provider
-        );
-        if (!provider && !usePluelyAPI) {
-          setState((prev) => ({
-            ...prev,
-            error: "Invalid provider selected",
-          }));
-          return;
+        let providerConfig: { provider: any; selectedProvider: { provider: string; variables: Record<string, string> } };
+        
+        if (usePluelyAPI) {
+          providerConfig = {
+            provider: undefined,
+            selectedProvider: { provider: "", variables: {} },
+          };
+        } else {
+          try {
+            providerConfig = getHardcodedAIProvider();
+          } catch (error) {
+            setState((prev) => ({
+              ...prev,
+              error: error instanceof Error ? error.message : "OpenAI API key not configured",
+            }));
+            return;
+          }
         }
 
         // Clear previous response and set loading state
@@ -211,8 +209,8 @@ export const useCompletion = () => {
         try {
           // Use the fetchAIResponse function with signal
           for await (const chunk of fetchAIResponse({
-            provider: usePluelyAPI ? undefined : provider,
-            selectedProvider: selectedAIProvider,
+            provider: providerConfig.provider,
+            selectedProvider: providerConfig.selectedProvider,
             systemPrompt: systemPrompt || undefined,
             history: messageHistory,
             userMessage: input,
@@ -287,8 +285,6 @@ export const useCompletion = () => {
     [
       state.input,
       state.attachedFiles,
-      selectedAIProvider,
-      allAiProviders,
       systemPrompt,
       state.conversationHistory,
     ]
@@ -583,24 +579,23 @@ export const useCompletion = () => {
             let fullResponse = "";
 
             const usePluelyAPI = await shouldUsePluelyAPI();
-            // Check if AI provider is configured
-            if (!selectedAIProvider.provider && !usePluelyAPI) {
-              setState((prev) => ({
-                ...prev,
-                error: "Please select an AI provider in settings",
-              }));
-              return;
-            }
-
-            const provider = allAiProviders.find(
-              (p) => p.id === selectedAIProvider.provider
-            );
-            if (!provider && !usePluelyAPI) {
-              setState((prev) => ({
-                ...prev,
-                error: "Invalid provider selected",
-              }));
-              return;
+            let providerConfig: { provider: any; selectedProvider: { provider: string; variables: Record<string, string> } };
+            
+            if (usePluelyAPI) {
+              providerConfig = {
+                provider: undefined,
+                selectedProvider: { provider: "", variables: {} },
+              };
+            } else {
+              try {
+                providerConfig = getHardcodedAIProvider();
+              } catch (error) {
+                setState((prev) => ({
+                  ...prev,
+                  error: error instanceof Error ? error.message : "OpenAI API key not configured",
+                }));
+                return;
+              }
             }
 
             // Clear previous response and set loading state
@@ -614,8 +609,8 @@ export const useCompletion = () => {
 
             // Use the fetchAIResponse function with image and signal
             for await (const chunk of fetchAIResponse({
-              provider: usePluelyAPI ? undefined : provider,
-              selectedProvider: selectedAIProvider,
+              provider: providerConfig.provider,
+              selectedProvider: providerConfig.selectedProvider,
               systemPrompt: systemPrompt || undefined,
               history: messageHistory,
               userMessage: prompt,
@@ -701,8 +696,6 @@ export const useCompletion = () => {
     [
       state.attachedFiles.length,
       state.conversationHistory,
-      selectedAIProvider,
-      allAiProviders,
       systemPrompt,
       saveCurrentConversation,
       inputRef,

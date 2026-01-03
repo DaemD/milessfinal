@@ -24,7 +24,6 @@ import moment from "moment";
 import { useParams, useNavigate } from "react-router-dom";
 import { PageLayout } from "@/layouts";
 import { useHistory, useChatCompletion } from "@/hooks";
-import { useApp } from "@/contexts";
 import {
   DeleteConfirmationDialog,
   ChatAudio,
@@ -254,12 +253,14 @@ const View = () => {
                     isLoading={completion.isLoading}
                     isFilesPopoverOpen={completion.isFilesPopoverOpen}
                     setIsFilesPopoverOpen={completion.setIsFilesPopoverOpen}
+                    disabled={completion.isLoading}
                   />
                   <ChatAudio
                     micOpen={completion.micOpen}
                     setMicOpen={completion.setMicOpen}
                     isRecording={completion.isRecording}
                     setIsRecording={completion.setIsRecording}
+                    disabled={completion.isLoading}
                   />
                   <ChatScreenshot
                     screenshotConfiguration={completion.screenshotConfiguration}
@@ -267,6 +268,7 @@ const View = () => {
                     isLoading={completion.isLoading}
                     captureScreenshot={completion.captureScreenshot}
                     isScreenshotLoading={completion.isScreenshotLoading}
+                    disabled={completion.isLoading}
                   />
                 </div>
 

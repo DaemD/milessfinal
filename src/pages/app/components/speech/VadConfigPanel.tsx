@@ -34,9 +34,8 @@ export const VadConfigPanel = ({
             <p className="text-xs text-muted-foreground">
               {localConfig.enabled
                 ? "Voice Activity Detection enabled"
-                : `Continuous recording (max ${
-                    localConfig.max_recording_duration_secs / 60
-                  } min)`}
+                : `Continuous recording (max ${localConfig.max_recording_duration_secs / 60
+                } min)`}
             </p>
           </div>
         </div>

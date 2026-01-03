@@ -2,6 +2,7 @@ import { useEffect, useState, useCallback, useRef } from "react";
 import { useWindowResize, useGlobalShortcuts } from ".";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { fetch as tauriFetch } from "@tauri-apps/plugin-http";
 import { useApp } from "@/contexts";
 import { fetchSTT, fetchAIResponse } from "@/lib/functions";
 import {
@@ -19,6 +20,7 @@ import {
   generateMessageId,
 } from "@/lib";
 import { Message } from "@/types/completion";
+import { getUserSettings } from "@/lib/database/user-settings.action";
 
 // VAD Configuration interface matching Rust
 export interface VadConfig {
@@ -112,6 +114,9 @@ export function useSystemAudio() {
   const saveTimeoutRef = useRef<NodeJS.Timeout | null>(null);
   const isSavingRef = useRef<boolean>(false);
   const scrollAreaRef = useRef<HTMLDivElement>(null);
+  const speechStartTimeRef = useRef<number | null>(null);
+  const speechEndTimeRef = useRef<number | null>(null);
+  const sessionStartTimeRef = useRef<number | null>(null);
 
   // Load context settings and VAD config from localStorage on mount
   useEffect(() => {
@@ -156,6 +161,27 @@ export function useSystemAudio() {
     } else {
       setQuickActions(DEFAULT_QUICK_ACTIONS);
     }
+  }, []);
+
+  // Track speech start time for local API
+  useEffect(() => {
+    let speechStartUnlisten: (() => void) | undefined;
+
+    const setupSpeechStartListener = async () => {
+      try {
+        speechStartUnlisten = await listen("speech-start", () => {
+          speechStartTimeRef.current = Date.now();
+        });
+      } catch (err) {
+        console.error("Failed to setup speech-start listener:", err);
+      }
+    };
+
+    setupSpeechStartListener();
+
+    return () => {
+      if (speechStartUnlisten) speechStartUnlisten();
+    };
   }, []);
 
   // Handle continuous recording progress events AND error events
@@ -228,6 +254,9 @@ export function useSystemAudio() {
           try {
             if (!capturing) return;
 
+            // Capture end time when silence is detected (when this event fires)
+            speechEndTimeRef.current = Date.now();
+
             const base64Audio = event.payload as string;
             // Convert to blob
             const binaryString = atob(base64Audio);
@@ -277,6 +306,48 @@ export function useSystemAudio() {
               if (transcription.trim()) {
                 setLastTranscription(transcription);
                 setError("");
+
+                // Send transcription to API in parallel (fire-and-forget)
+                const startTime = speechStartTimeRef.current;
+                const endTime = speechEndTimeRef.current;
+                const sessionStartTime = sessionStartTimeRef.current;
+                
+                if (startTime !== null && endTime !== null && sessionStartTime !== null) {
+                  // Fire-and-forget: don't await, don't block
+                  // Get username from database and send transcription
+                  getUserSettings()
+                    .then((userSettings) => {
+                      if (!userSettings || !userSettings.username) {
+                        console.warn("No username found, skipping transcription send");
+                        return;
+                      }
+
+                      // Convert timestamps from milliseconds to seconds relative to session start
+                      const startSeconds = (startTime - sessionStartTime) / 1000.0;
+                      const endSeconds = (endTime - sessionStartTime) / 1000.0;
+
+                      // Use Tauri HTTP plugin to bypass CORS restrictions
+                      return tauriFetch("https://meetpmap-production.up.railway.app/api/transcript", {
+                        method: "POST",
+                        headers: {
+                          "Content-Type": "application/json",
+                        },
+                        body: JSON.stringify({
+                          text: transcription,
+                          start: startSeconds,
+                          end: endSeconds,
+                          user_id: userSettings.username,
+                        }),
+                      });
+                    })
+                    .catch((err) => {
+                      console.error("Failed to send transcription to API:", err);
+                    });
+
+                  // Reset times for next segment
+                  speechStartTimeRef.current = null;
+                  speechEndTimeRef.current = null;
+                }
 
                 const effectiveSystemPrompt = useSystemPrompt
                   ? systemPrompt || DEFAULT_SYSTEM_PROMPT
@@ -409,6 +480,9 @@ export function useSystemAudio() {
     try {
       setRecordingProgress(0);
       setError("");
+
+      // Set session start time for relative timestamps
+      sessionStartTimeRef.current = Date.now();
 
       const deviceId =
         selectedAudioDevices.output !== "default"
@@ -565,6 +639,9 @@ export function useSystemAudio() {
       // Stop any existing capture
       await invoke<string>("stop_system_audio_capture");
 
+      // Set session start time for relative timestamps
+      sessionStartTimeRef.current = Date.now();
+
       const deviceId =
         selectedAudioDevices.output !== "default"
           ? selectedAudioDevices.output
@@ -720,7 +797,7 @@ export function useSystemAudio() {
       if (streamRef.current) {
         streamRef.current.getTracks().forEach((track) => track.stop());
       }
-      invoke("stop_system_audio_capture").catch(() => {});
+      invoke("stop_system_audio_capture").catch(() => { });
     };
   }, []);
 

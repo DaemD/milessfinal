@@ -5,9 +5,12 @@ import {
   ChevronDownIcon,
   ChevronUpIcon,
   HeadphonesIcon,
+  BarChart3Icon,
 } from "lucide-react";
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { QuickActions } from "./QuickActions";
+import { openUrl } from "@tauri-apps/plugin-opener";
+import { getUserSettings } from "@/lib/database/user-settings.action";
 
 type Props = {
   lastTranscription: string;
@@ -41,6 +44,36 @@ export const OperationSection = ({
   handleQuickActionClick,
 }: Props) => {
   const [openConversation, setOpenConversation] = useState(true);
+  const [username, setUsername] = useState<string | null>(null);
+
+  // Load username from database
+  useEffect(() => {
+    const loadUsername = async () => {
+      try {
+        const userSettings = await getUserSettings();
+        if (userSettings?.username) {
+          setUsername(userSettings.username);
+        }
+      } catch (error) {
+        console.error("Failed to load username:", error);
+      }
+    };
+    loadUsername();
+  }, []);
+
+  const handleShowGraph = async () => {
+    if (!username) {
+      console.warn("No username found, cannot open graph");
+      return;
+    }
+    try {
+      const graphUrl = `https://meetpmap.vercel.app/?user_id=${encodeURIComponent(username)}`;
+      await openUrl(graphUrl);
+    } catch (error) {
+      console.error("Failed to open graph URL:", error);
+    }
+  };
+
   return (
     <div className="space-y-4">
       {/* AI Response */}
@@ -78,6 +111,20 @@ export const OperationSection = ({
                 </p>
               )}
             </Card>
+            
+            {/* Show Graph Button - Show when there's a transcription and username is available */}
+            {lastTranscription && username && (
+              <div className="flex justify-center pt-2">
+                <Button
+                  onClick={handleShowGraph}
+                  className="bg-gradient-to-r from-primary to-primary/80 hover:from-primary/90 hover:to-primary/70 text-primary-foreground shadow-lg hover:shadow-xl transition-all duration-300 px-6 py-2.5 rounded-lg font-medium flex items-center gap-2 border border-primary/20"
+                  size="lg"
+                >
+                  <BarChart3Icon className="w-4 h-4" />
+                  <span>Show Graph</span>
+                </Button>
+              </div>
+            )}
           </div>
         </>
       )}

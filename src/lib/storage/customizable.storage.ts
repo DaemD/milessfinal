@@ -15,6 +15,9 @@ export interface CustomizableState {
   cursor: {
     type: CursorType;
   };
+  screenShare: {
+    showOnScreenShare: boolean;
+  };
 }
 
 export const DEFAULT_CUSTOMIZABLE_STATE: CustomizableState = {
@@ -22,6 +25,7 @@ export const DEFAULT_CUSTOMIZABLE_STATE: CustomizableState = {
   alwaysOnTop: { isEnabled: false },
   autostart: { isEnabled: true },
   cursor: { type: "invisible" },
+  screenShare: { showOnScreenShare: false },
 };
 
 /**
@@ -42,6 +46,7 @@ export const getCustomizableState = (): CustomizableState => {
         parsedState.alwaysOnTop || DEFAULT_CUSTOMIZABLE_STATE.alwaysOnTop,
       autostart: parsedState.autostart || DEFAULT_CUSTOMIZABLE_STATE.autostart,
       cursor: parsedState.cursor || DEFAULT_CUSTOMIZABLE_STATE.cursor,
+      screenShare: parsedState.screenShare || DEFAULT_CUSTOMIZABLE_STATE.screenShare,
     };
   } catch (error) {
     console.error("Failed to get customizable state:", error);
@@ -98,6 +103,18 @@ export const updateCursorType = (type: CursorType): CustomizableState => {
 export const updateAutostart = (isEnabled: boolean): CustomizableState => {
   const currentState = getCustomizableState();
   const newState = { ...currentState, autostart: { isEnabled } };
+  setCustomizableState(newState);
+  return newState;
+};
+
+/**
+ * Update screen share visibility state
+ */
+export const updateScreenShareVisibility = (
+  showOnScreenShare: boolean
+): CustomizableState => {
+  const currentState = getCustomizableState();
+  const newState = { ...currentState, screenShare: { showOnScreenShare } };
   setCustomizableState(newState);
   return newState;
 };

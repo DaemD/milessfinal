@@ -8,7 +8,7 @@ use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut};
 use tokio::time::{sleep, Duration};
 
 #[cfg(target_os = "macos")]
-use tauri_nspanel::ManagerExt;
+use tauri_nspanel::{ManagerExt, WebviewWindowExt};
 
 use crate::window::create_dashboard_window;
 // State for window visibility
@@ -568,6 +568,131 @@ pub fn set_always_on_top<R: Runtime>(app: AppHandle<R>, enabled: bool) -> Result
             .map_err(|e| format!("Failed to set always on top: {}", e))?;
     } else {
         return Err("Main window not found".to_string());
+    }
+
+    Ok(())
+}
+
+/// Tauri command to set screen share visibility
+/// When enabled, windows will be visible during screen share
+#[tauri::command]
+pub fn set_screen_share_visibility<R: Runtime>(
+    app: AppHandle<R>,
+    visible: bool,
+) -> Result<(), String> {
+    // Control main window visibility
+    if let Some(main_window) = app.get_webview_window("main") {
+        if visible {
+            // If setting to visible, ensure window is shown
+            main_window
+                .show()
+                .map_err(|e| format!("Failed to show main window: {}", e))?;
+        }
+
+        #[cfg(target_os = "windows")]
+        {
+            use windows::Win32::Foundation::HWND;
+            use windows::Win32::UI::WindowsAndMessaging::{SetWindowDisplayAffinity, WDA_EXCLUDEFROMCAPTURE, WDA_NONE};
+            use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+            
+            // Get the window handle using Tauri's window_handle
+            if let Ok(handle) = main_window.window_handle() {
+                if let RawWindowHandle::Win32(win32_handle) = handle.as_raw() {
+                    let hwnd = HWND(win32_handle.hwnd.get() as _);
+                    let affinity = if visible {
+                        WDA_NONE // Allow window to be captured
+                    } else {
+                        WDA_EXCLUDEFROMCAPTURE // Exclude from screen capture
+                    };
+                    
+                    unsafe {
+                        SetWindowDisplayAffinity(hwnd, affinity)
+                            .map_err(|e| format!("Failed to set window display affinity: {:?}", e))?;
+                    }
+                }
+            } else {
+                eprintln!("Failed to get window handle for main window");
+            }
+        }
+
+        #[cfg(target_os = "macos")]
+        {
+            use tauri_nspanel::WebviewWindowExt;
+            if let Ok(panel) = main_window.to_panel() {
+                #[allow(non_upper_case_globals)]
+                const NSWindowCollectionBehaviorFullScreenAuxiliary: i32 = 1 << 8;
+                #[allow(non_upper_case_globals)]
+                const NSWindowCollectionBehaviorCanJoinAllSpaces: i32 = 1 << 0;
+
+                if visible {
+                    // Remove FullScreenAuxiliary to make window visible in screen capture
+                    // Keep CanJoinAllSpaces for multi-space support
+                    panel.set_collection_behaviour(NSWindowCollectionBehaviorCanJoinAllSpaces);
+                } else {
+                    // Restore original behavior (invisible to screen capture)
+                    panel.set_collection_behaviour(
+                        NSWindowCollectionBehaviorFullScreenAuxiliary
+                            | NSWindowCollectionBehaviorCanJoinAllSpaces,
+                    );
+                }
+            }
+        }
+    }
+
+    // Control dashboard window visibility
+    if let Some(dashboard_window) = app.get_webview_window("dashboard") {
+        if visible {
+            // If setting to visible, ensure dashboard is shown
+            dashboard_window
+                .show()
+                .map_err(|e| format!("Failed to show dashboard window: {}", e))?;
+        }
+
+        #[cfg(target_os = "windows")]
+        {
+            use windows::Win32::Foundation::HWND;
+            use windows::Win32::UI::WindowsAndMessaging::{SetWindowDisplayAffinity, WDA_EXCLUDEFROMCAPTURE, WDA_NONE};
+            use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+            
+            // Get the window handle using Tauri's window_handle
+            if let Ok(handle) = dashboard_window.window_handle() {
+                if let RawWindowHandle::Win32(win32_handle) = handle.as_raw() {
+                    let hwnd = HWND(win32_handle.hwnd.get() as _);
+                    let affinity = if visible {
+                        WDA_NONE // Allow window to be captured
+                    } else {
+                        WDA_EXCLUDEFROMCAPTURE // Exclude from screen capture
+                    };
+                    
+                    unsafe {
+                        SetWindowDisplayAffinity(hwnd, affinity)
+                            .map_err(|e| format!("Failed to set dashboard window display affinity: {:?}", e))?;
+                    }
+                }
+            }
+        }
+
+        #[cfg(target_os = "macos")]
+        {
+            // Dashboard might also be a panel, try to configure it
+            if let Ok(panel) = dashboard_window.to_panel() {
+                #[allow(non_upper_case_globals)]
+                const NSWindowCollectionBehaviorFullScreenAuxiliary: i32 = 1 << 8;
+                #[allow(non_upper_case_globals)]
+                const NSWindowCollectionBehaviorCanJoinAllSpaces: i32 = 1 << 0;
+
+                if visible {
+                    // Remove FullScreenAuxiliary to make window visible in screen capture
+                    panel.set_collection_behaviour(NSWindowCollectionBehaviorCanJoinAllSpaces);
+                } else {
+                    // Restore original behavior
+                    panel.set_collection_behaviour(
+                        NSWindowCollectionBehaviorFullScreenAuxiliary
+                            | NSWindowCollectionBehaviorCanJoinAllSpaces,
+                    );
+                }
+            }
+        }
     }
 
     Ok(())

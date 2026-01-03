@@ -12,6 +12,7 @@ import {
   updateAppIconVisibility,
   updateAlwaysOnTop,
   updateAutostart,
+  updateScreenShareVisibility,
   CustomizableState,
   DEFAULT_CUSTOMIZABLE_STATE,
   CursorType,
@@ -120,7 +121,8 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
   const [customizable, setCustomizable] = useState<CustomizableState>(
     DEFAULT_CUSTOMIZABLE_STATE
   );
-  const [hasActiveLicense, setHasActiveLicense] = useState<boolean>(false);
+  // License always active - all features available
+  const hasActiveLicense = true;
 
   // Pluely API State
   const [pluelyApiEnabled, setPluelyApiEnabledState] = useState<boolean>(
@@ -128,39 +130,8 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
   );
 
   const getActiveLicenseStatus = async () => {
-    const response: { is_active: boolean } = await invoke(
-      "validate_license_api"
-    );
-    setHasActiveLicense(response.is_active);
-    // Check if the auto configs are enabled
-    const autoConfigsEnabled = localStorage.getItem("auto-configs-enabled");
-    if (response.is_active && !autoConfigsEnabled) {
-      setScreenshotConfiguration({
-        mode: "auto",
-        autoPrompt: "Analyze the screenshot and provide insights",
-        enabled: false,
-      });
-      // Set the flag to true so that we don't change the mode again
-      localStorage.setItem("auto-configs-enabled", "true");
-    }
+    // No-op - license is always active
   };
-
-  useEffect(() => {
-    const syncLicenseState = async () => {
-      try {
-        await invoke("set_license_status", {
-          hasLicense: hasActiveLicense,
-        });
-
-        const config = getShortcutsConfig();
-        await invoke("update_shortcuts", { config });
-      } catch (error) {
-        console.error("Failed to synchronize license state:", error);
-      }
-    };
-
-    syncLicenseState();
-  }, [hasActiveLicense]);
 
   // Function to load AI, STT, system prompt and screenshot config data from storage
   const loadData = () => {
@@ -241,8 +212,8 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
       // check if we need to update the schema
       try {
         const parsed = JSON.parse(stored);
-        if (!parsed.autostart) {
-          // save the merged state with new autostart property
+        if (!parsed.autostart || !parsed.screenShare) {
+          // save the merged state with new properties
           setCustomizableState(customizableState);
           updateCursor(customizableState.cursor.type || "invisible");
         }
@@ -318,6 +289,9 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
           }),
           invoke("set_always_on_top", {
             enabled: customizable.alwaysOnTop.isEnabled,
+          }),
+          invoke("set_screen_share_visibility", {
+            visible: customizable.screenShare.showOnScreenShare,
           }),
         ]);
       } catch (error) {
@@ -518,6 +492,17 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
     loadData();
   };
 
+  const toggleScreenShareVisibility = async (showOnScreenShare: boolean) => {
+    const newState = updateScreenShareVisibility(showOnScreenShare);
+    setCustomizable(newState);
+    try {
+      await invoke("set_screen_share_visibility", { visible: showOnScreenShare });
+      loadData();
+    } catch (error) {
+      console.error("Failed to toggle screen share visibility:", error);
+    }
+  };
+
   const setPluelyApiEnabled = (enabled: boolean) => {
     setPluelyApiEnabledState(enabled);
     safeLocalStorage.setItem(STORAGE_KEYS.PLUELY_API_ENABLED, String(enabled));
@@ -542,11 +527,11 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
     toggleAppIconVisibility,
     toggleAlwaysOnTop,
     toggleAutostart,
+    toggleScreenShareVisibility,
     loadData,
     pluelyApiEnabled,
     setPluelyApiEnabled,
     hasActiveLicense,
-    setHasActiveLicense,
     getActiveLicenseStatus,
     selectedAudioDevices,
     setSelectedAudioDevices,

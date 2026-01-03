@@ -17,5 +17,12 @@ pub fn migrations() -> Vec<Migration> {
             sql: include_str!("migrations/chat-history.sql"),
             kind: MigrationKind::Up,
         },
+        // Migration 3: Create user_settings table
+        Migration {
+            version: 3,
+            description: "create_user_settings_table",
+            sql: include_str!("migrations/user-settings.sql"),
+            kind: MigrationKind::Up,
+        },
     ]
 }

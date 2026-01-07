@@ -10,7 +10,6 @@ export function getCustomSttProviders(): TYPE_PROVIDER[] {
     if (!Array.isArray(parsed)) return [];
     return parsed.filter((p: any) => p.id && p.isCustom);
   } catch (error) {
-    console.error("Error retrieving custom STT providers:", error);
     return [];
   }
 }
@@ -23,8 +22,7 @@ export function setCustomSttProviders(providers: TYPE_PROVIDER[]): void {
       JSON.stringify(providers)
     );
   } catch (error) {
-    console.error("Error setting custom STT providers:", error);
-  }
+    }
 }
 
 export function addCustomSttProvider(
@@ -42,7 +40,6 @@ export function addCustomSttProvider(
     setCustomSttProviders(providers);
     return provider;
   } catch (error) {
-    console.error("Error adding custom STT provider:", error);
     return null;
   }
 }
@@ -59,7 +56,6 @@ export function updateCustomSttProvider(
     setCustomSttProviders(providers);
     return true;
   } catch (error) {
-    console.error("Error updating custom STT provider:", error);
     return false;
   }
 }
@@ -72,7 +68,6 @@ export function removeCustomSttProvider(id: string): boolean {
     setCustomSttProviders(filtered);
     return true;
   } catch (error) {
-    console.error("Error removing custom STT provider:", error);
     return false;
   }
 }

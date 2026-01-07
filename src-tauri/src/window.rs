@@ -1,6 +1,4 @@
-#[cfg(target_os = "macos")]
-use tauri::LogicalPosition;
-use tauri::{App, AppHandle, Manager, Runtime, WebviewWindow, WebviewWindowBuilder};
+use tauri::{App, Manager, WebviewWindow};
 
 // The offset from the top of the screen to the window
 const TOP_OFFSET: i32 = 54;
@@ -84,58 +82,6 @@ pub fn set_window_height(window: tauri::WebviewWindow, height: u32) -> Result<()
 }
 
 #[tauri::command]
-pub fn open_dashboard(app: tauri::AppHandle) -> Result<(), String> {
-    // Check if dashboard window already exists
-    if let Some(dashboard_window) = app.get_webview_window("dashboard") {
-        // Window exists, just focus and show it
-        dashboard_window
-            .set_focus()
-            .map_err(|e| format!("Failed to focus dashboard window: {}", e))?;
-        dashboard_window
-            .show()
-            .map_err(|e| format!("Failed to show dashboard window: {}", e))?;
-    } else {
-        // Window doesn't exist, create it with platform-aware defaults
-        create_dashboard_window(&app)
-            .map_err(|e| format!("Failed to create dashboard window: {}", e))?;
-    }
-
-    Ok(())
-}
-
-#[tauri::command]
-pub fn toggle_dashboard(app: tauri::AppHandle) -> Result<(), String> {
-    if let Some(dashboard_window) = app.get_webview_window("dashboard") {
-        match dashboard_window.is_visible() {
-            Ok(true) => {
-                // Window is visible, hide it
-                dashboard_window
-                    .hide()
-                    .map_err(|e| format!("Failed to hide dashboard window: {}", e))?;
-            }
-            Ok(false) => {
-                // Window is hidden, show and focus it
-                dashboard_window
-                    .show()
-                    .map_err(|e| format!("Failed to show dashboard window: {}", e))?;
-                dashboard_window
-                    .set_focus()
-                    .map_err(|e| format!("Failed to focus dashboard window: {}", e))?;
-            }
-            Err(e) => {
-                return Err(format!("Failed to check dashboard visibility: {}", e));
-            }
-        }
-    } else {
-        // Window doesn't exist, create it
-        create_dashboard_window(&app)
-            .map_err(|e| format!("Failed to create dashboard window: {}", e))?;
-    }
-
-    Ok(())
-}
-
-#[tauri::command]
 pub fn move_window(app: tauri::AppHandle, direction: String, step: i32) -> Result<(), String> {
     if let Some(window) = app.get_webview_window("main") {
         let current_pos = window
@@ -163,34 +109,3 @@ pub fn move_window(app: tauri::AppHandle, direction: String, step: i32) -> Resul
     Ok(())
 }
 
-pub fn create_dashboard_window<R: Runtime>(
-    app: &AppHandle<R>,
-) -> Result<WebviewWindow<R>, tauri::Error> {
-    let base_builder =
-        WebviewWindowBuilder::new(app, "dashboard", tauri::WebviewUrl::App("/chats".into()));
-
-    #[cfg(target_os = "macos")]
-    let base_builder = base_builder
-        .title("miless - dashboard")
-        .center()
-        .decorations(true)
-        .inner_size(1200.0, 800.0)
-        .min_inner_size(800.0, 600.0)
-        .hidden_title(true)
-        .title_bar_style(tauri::TitleBarStyle::Overlay)
-        .content_protected(true)
-        .visible(true)
-        .traffic_light_position(LogicalPosition::new(14.0, 18.0));
-
-    #[cfg(not(target_os = "macos"))]
-    let base_builder = base_builder
-        .title("miless - dashboard")
-        .center()
-        .decorations(true)
-        .inner_size(800.0, 600.0)
-        .min_inner_size(800.0, 600.0)
-        .content_protected(true)
-        .visible(true);
-
-    base_builder.build()
-}

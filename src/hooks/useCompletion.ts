@@ -5,17 +5,13 @@ import { MAX_FILES } from "@/config";
 import { useApp } from "@/contexts";
 import {
   fetchAIResponse,
-  saveConversation,
   getConversationById,
-  generateConversationTitle,
-  shouldUsePluelyAPI,
   MESSAGE_ID_OFFSET,
   generateConversationId,
   generateMessageId,
   generateRequestId,
   getResponseSettings,
 } from "@/lib";
-import { getHardcodedAIProvider } from "@/lib/functions/openai-config";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 
@@ -70,8 +66,6 @@ export const useCompletion = () => {
     currentConversationId: null,
     conversationHistory: [],
   });
-  const [micOpen, setMicOpen] = useState(false);
-  const [enableVAD, setEnableVAD] = useState(false);
   const [messageHistoryOpen, setMessageHistoryOpen] = useState(false);
   const [isFilesPopoverOpen, setIsFilesPopoverOpen] = useState(false);
   const [isScreenshotLoading, setIsScreenshotLoading] = useState(false);
@@ -117,8 +111,7 @@ export const useCompletion = () => {
         attachedFiles: [...prev.attachedFiles, attachedFile],
       }));
     } catch (error) {
-      console.error("Failed to process file:", error);
-    }
+      }
   }, []);
 
   const removeFile = useCallback((fileId: string) => {
@@ -178,25 +171,11 @@ export const useCompletion = () => {
 
         let fullResponse = "";
 
-        const usePluelyAPI = await shouldUsePluelyAPI();
-        let providerConfig: { provider: any; selectedProvider: { provider: string; variables: Record<string, string> } };
-        
-        if (usePluelyAPI) {
-          providerConfig = {
-            provider: undefined,
-            selectedProvider: { provider: "", variables: {} },
-          };
-        } else {
-          try {
-            providerConfig = getHardcodedAIProvider();
-          } catch (error) {
-            setState((prev) => ({
-              ...prev,
-              error: error instanceof Error ? error.message : "OpenAI API key not configured",
-            }));
-            return;
-          }
-        }
+        // Always use Railway backend API (no need for OpenAI API key)
+        const providerConfig = {
+          provider: { id: "openai", curl: "" } as any, // Railway API doesn't need curl
+          selectedProvider: { provider: "openai", variables: {} },
+        };
 
         // Clear previous response and set loading state
         setState((prev) => ({
@@ -257,20 +236,13 @@ export const useCompletion = () => {
           inputRef.current?.focus();
         }, 100);
 
-        // Save the conversation after successful completion
-        if (fullResponse) {
-          await saveCurrentConversation(
-            input,
-            fullResponse,
-            state.attachedFiles
-          );
-          // Clear input and attached files after saving
-          setState((prev) => ({
-            ...prev,
-            input: "",
-            attachedFiles: [],
-          }));
-        }
+        // Clear input and attached files after completion
+        // Note: Conversation saving removed for simplified app
+        setState((prev) => ({
+          ...prev,
+          input: "",
+          attachedFiles: [],
+        }));
       } catch (error) {
         // Only show error if not aborted
         if (!signal?.aborted && currentRequestIdRef.current === requestId) {
@@ -363,7 +335,6 @@ export const useCompletion = () => {
     ) => {
       // Validate inputs
       if (!userMessage || !assistantResponse) {
-        console.error("Cannot save conversation: missing message content");
         return;
       }
 
@@ -387,48 +358,13 @@ export const useCompletion = () => {
 
       const newMessages = [...state.conversationHistory, userMsg, assistantMsg];
 
-      // Get existing conversation if updating
-      let existingConversation = null;
-      if (state.currentConversationId) {
-        try {
-          existingConversation = await getConversationById(
-            state.currentConversationId
-          );
-        } catch (error) {
-          console.error("Failed to get existing conversation:", error);
-        }
-      }
-
-      const title =
-        state.conversationHistory.length === 0
-          ? generateConversationTitle(userMessage)
-          : existingConversation?.title ||
-            generateConversationTitle(userMessage);
-
-      const conversation: ChatConversation = {
-        id: conversationId,
-        title,
-        messages: newMessages,
-        createdAt: existingConversation?.createdAt || timestamp,
-        updatedAt: timestamp,
-      };
-
-      try {
-        await saveConversation(conversation);
-
-        setState((prev) => ({
-          ...prev,
-          currentConversationId: conversationId,
-          conversationHistory: newMessages,
-        }));
-      } catch (error) {
-        console.error("Failed to save conversation:", error);
-        // Show error to user
-        setState((prev) => ({
-          ...prev,
-          error: "Failed to save conversation. Please try again.",
-        }));
-      }
+      // Conversation saving removed for simplified app
+      // Just update local state
+      setState((prev) => ({
+        ...prev,
+        currentConversationId: conversationId,
+        conversationHistory: newMessages,
+      }));
     },
     [state.currentConversationId, state.conversationHistory]
   );
@@ -436,19 +372,15 @@ export const useCompletion = () => {
   // Listen for conversation events from the main ChatHistory component
   useEffect(() => {
     const handleConversationSelected = async (event: any) => {
-      console.log(event, "event");
       // Only the conversation ID is passed through the event
       const { id } = event.detail;
-      console.log(id, "id");
       if (!id || typeof id !== "string") {
-        console.error("No conversation ID provided");
         setState((prev) => ({
           ...prev,
           error: "Invalid conversation selected",
         }));
         return;
       }
-      console.log(id, "id");
       try {
         // Fetch the full conversation from SQLite
         const conversation = await getConversationById(id);
@@ -456,14 +388,12 @@ export const useCompletion = () => {
         if (conversation) {
           loadConversation(conversation);
         } else {
-          console.error(`Conversation ${id} not found in database`);
           setState((prev) => ({
             ...prev,
             error: "Conversation not found. It may have been deleted.",
           }));
         }
       } catch (error) {
-        console.error("Failed to load conversation:", error);
         setState((prev) => ({
           ...prev,
           error: "Failed to load conversation. Please try again.",
@@ -495,8 +425,7 @@ export const useCompletion = () => {
             }
           }
         } catch (error) {
-          console.error("Failed to parse conversation selection:", error);
-        }
+          }
       }
     };
 
@@ -578,25 +507,11 @@ export const useCompletion = () => {
 
             let fullResponse = "";
 
-            const usePluelyAPI = await shouldUsePluelyAPI();
-            let providerConfig: { provider: any; selectedProvider: { provider: string; variables: Record<string, string> } };
-            
-            if (usePluelyAPI) {
-              providerConfig = {
-                provider: undefined,
-                selectedProvider: { provider: "", variables: {} },
-              };
-            } else {
-              try {
-                providerConfig = getHardcodedAIProvider();
-              } catch (error) {
-                setState((prev) => ({
-                  ...prev,
-                  error: error instanceof Error ? error.message : "OpenAI API key not configured",
-                }));
-                return;
-              }
-            }
+            // Always use Railway backend API (no need for OpenAI API key)
+            const providerConfig = {
+              provider: { id: "openai", curl: "" } as any, // Railway API doesn't need curl
+              selectedProvider: { provider: "openai", variables: {} },
+            };
 
             // Clear previous response and set loading state
             setState((prev) => ({
@@ -682,7 +597,6 @@ export const useCompletion = () => {
           }));
         }
       } catch (error) {
-        console.error("Failed to process screenshot:", error);
         setState((prev) => ({
           ...prev,
           error:
@@ -759,11 +673,10 @@ export const useCompletion = () => {
 
   useEffect(() => {
     resizeWindow(
-      isPopoverOpen || micOpen || messageHistoryOpen || isFilesPopoverOpen
+      isPopoverOpen || messageHistoryOpen || isFilesPopoverOpen
     );
   }, [
     isPopoverOpen,
-    micOpen,
     messageHistoryOpen,
     resizeWindow,
     isFilesPopoverOpen,
@@ -935,8 +848,7 @@ export const useCompletion = () => {
             await handleScreenshotSubmit(base64 as string);
           }
         } catch (error) {
-          console.error("Error processing selection:", error);
-        } finally {
+          } finally {
           setIsScreenshotLoading(false);
           screenshotInitiatedByThisContext.current = false;
           setTimeout(() => {
@@ -967,11 +879,6 @@ export const useCompletion = () => {
     };
   }, []);
 
-  const toggleRecording = useCallback(() => {
-    setEnableVAD(!enableVAD);
-    setMicOpen(!micOpen);
-  }, [enableVAD, micOpen]);
-
   // Cleanup abort controller on unmount
   useEffect(() => {
     return () => {
@@ -985,14 +892,11 @@ export const useCompletion = () => {
 
   // register callbacks for global shortcuts
   useEffect(() => {
-    globalShortcuts.registerAudioCallback(toggleRecording);
     globalShortcuts.registerInputRef(inputRef.current);
     globalShortcuts.registerScreenshotCallback(captureScreenshot);
   }, [
-    globalShortcuts.registerAudioCallback,
     globalShortcuts.registerInputRef,
     globalShortcuts.registerScreenshotCallback,
-    toggleRecording,
     captureScreenshot,
     inputRef,
   ]);
@@ -1012,10 +916,6 @@ export const useCompletion = () => {
     cancel,
     reset,
     setState,
-    enableVAD,
-    setEnableVAD,
-    micOpen,
-    setMicOpen,
     currentConversationId: state.currentConversationId,
     conversationHistory: state.conversationHistory,
     loadConversation,

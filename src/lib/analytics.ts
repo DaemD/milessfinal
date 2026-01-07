@@ -21,7 +21,6 @@ export const captureEvent = async (
     await PostHog.capture(eventName, properties || {});
   } catch (error) {
     // Silently fail - we don't want analytics to break the app
-    console.debug("Analytics event failed:", eventName, error);
   }
 };
 

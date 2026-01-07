@@ -26,8 +26,7 @@ export const useWindowResize = () => {
         height: newHeight,
       });
     } catch (error) {
-      console.error("Failed to resize window:", error);
-    }
+      }
   }, []);
 
   // Setup drag handling and popover monitoring
@@ -114,8 +113,7 @@ export const useWindowFocus = ({
           handleFocusChange(focused);
         });
       } catch (error) {
-        console.error("Failed to setup focus listener:", error);
-      }
+        }
     };
 
     setupFocusListener();

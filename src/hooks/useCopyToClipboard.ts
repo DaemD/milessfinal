@@ -26,8 +26,7 @@ export function useCopyToClipboard({
         }, 2000);
       })
       .catch(() => {
-        console.error("Failed to copy to clipboard.");
-      });
+        });
   }, [text, copyMessage]);
 
   return { isCopied, handleCopy };

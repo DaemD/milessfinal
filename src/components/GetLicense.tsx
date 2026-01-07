@@ -32,8 +32,7 @@ export const GetLicense = ({
         setState?.(false);
       }
     } catch (err) {
-      console.error("Failed to get checkout URL:", err);
-    } finally {
+      } finally {
       setIsCheckoutLoading(false);
       // Track get license
       await captureEvent(ANALYTICS_EVENTS.GET_LICENSE);

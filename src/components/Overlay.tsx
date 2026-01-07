@@ -60,8 +60,7 @@ const Overlay: React.FC<OverlayProps> = ({ monitorIndex }) => {
       });
     } catch {
       // Error ignored
-      console.error("Error capturing selected area");
-    }
+      }
   };
 
   // Handle mouse selection logic

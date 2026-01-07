@@ -1,8 +1,6 @@
 // Learn more about Tauri commands at https://tauri.app/develop/calling-rust/
-mod activate;
 mod api;
 mod capture;
-mod db;
 mod shortcuts;
 mod window;
 use std::sync::{Arc, Mutex};
@@ -36,11 +34,6 @@ pub fn run() {
     // Get PostHog API key
     let posthog_api_key = option_env!("POSTHOG_API_KEY").unwrap_or("").to_string();
     let builder = tauri::Builder::default()
-        .plugin(
-            tauri_plugin_sql::Builder::default()
-                .add_migrations("sqlite:pluely.db", db::migrations())
-                .build(),
-        )
         .manage(AudioState::default())
         .manage(CaptureState::default())
         .manage(shortcuts::WindowVisibility {
@@ -76,8 +69,6 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             get_app_version,
             window::set_window_height,
-            window::open_dashboard,
-            window::toggle_dashboard,
             window::move_window,
             capture::capture_to_base64,
             capture::start_screen_capture,
@@ -92,14 +83,6 @@ pub fn run() {
             shortcuts::set_always_on_top,
             shortcuts::set_screen_share_visibility,
             shortcuts::exit_app,
-            activate::activate_license_api,
-            activate::deactivate_license_api,
-            activate::validate_license_api,
-            activate::mask_license_key_cmd,
-            activate::get_checkout_url,
-            activate::secure_storage_save,
-            activate::secure_storage_get,
-            activate::secure_storage_remove,
             api::transcribe_audio,
             api::chat_stream_response,
             api::fetch_models,
@@ -121,13 +104,6 @@ pub fn run() {
             window::setup_main_window(app).expect("Failed to setup main window");
             #[cfg(target_os = "macos")]
             init(app.app_handle());
-
-            let app_handle = app.handle();
-            if app_handle.get_webview_window("dashboard").is_none() {
-                if let Err(e) = window::create_dashboard_window(&app_handle) {
-                    eprintln!("Failed to create dashboard window on startup: {}", e);
-                }
-            }
 
             #[cfg(desktop)]
             {

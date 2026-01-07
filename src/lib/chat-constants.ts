@@ -139,3 +139,36 @@ export function isValidConversationId(id: string): boolean {
 export function isValidMessageId(id: string): boolean {
   return /^msg_\d+_(user|assistant|system)$/.test(id);
 }
+
+/**
+ * Stub functions for database operations (database removed for simplification)
+ * These return null/empty values to prevent errors in code that still references them
+ */
+
+export async function getConversationById(_id: string): Promise<any | null> {
+  // Database removed - return null
+  return null;
+}
+
+export function generateConversationTitle(userMessage: string): string {
+  // Simple title generation from first few words
+  const words = userMessage.trim().split(/\s+/);
+  const title = words.slice(0, 6).join(" ");
+  return title || "New Conversation";
+}
+
+/**
+ * Stub functions for conversation database operations (database removed for simplification)
+ */
+export async function getAllConversations(): Promise<any[]> {
+  // Database removed - return empty array
+  return [];
+}
+
+export async function deleteConversation(_id: string): Promise<void> {
+  // Database removed - no-op
+}
+
+export async function deleteAllConversations(): Promise<void> {
+  // Database removed - no-op
+}

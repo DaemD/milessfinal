@@ -2,7 +2,6 @@ import { useEffect } from "react";
 import { useGlobalShortcuts } from "./useGlobalShortcuts";
 
 interface UseShortcutsProps {
-  onAudioRecording?: () => void;
   onScreenshot?: () => void;
   onSystemAudio?: () => void;
   customShortcuts?: Record<string, () => void>;
@@ -13,13 +12,11 @@ interface UseShortcutsProps {
  * Automatically registers callbacks for all shortcut actions
  */
 export const useShortcuts = ({
-  onAudioRecording,
   onScreenshot,
   onSystemAudio,
   customShortcuts = {},
 }: UseShortcutsProps = {}) => {
   const {
-    registerAudioCallback,
     registerScreenshotCallback,
     registerSystemAudioCallback,
     registerCustomShortcutCallback,
@@ -27,12 +24,6 @@ export const useShortcuts = ({
   } = useGlobalShortcuts();
 
   // Register standard callbacks
-  useEffect(() => {
-    if (onAudioRecording) {
-      registerAudioCallback(onAudioRecording);
-    }
-  }, [onAudioRecording, registerAudioCallback]);
-
   useEffect(() => {
     if (onScreenshot) {
       registerScreenshotCallback(onScreenshot);

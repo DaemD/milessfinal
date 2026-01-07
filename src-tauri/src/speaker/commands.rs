@@ -33,12 +33,12 @@ impl Default for VadConfig {
         Self {
             enabled: true,
             hop_size: 1024,
-            sensitivity_rms: 0.012, // Much less sensitive - only real speech
-            peak_threshold: 0.035,  // Higher threshold - filters clicks/noise
-            silence_chunks: 45,     // ~1.0s of silence before stopping
-            min_speech_chunks: 7,   // ~0.16s - captures short answers
+            sensitivity_rms: 0.008, // More sensitive - catches quieter speech
+            peak_threshold: 0.025,  // Lower threshold - catches more speech
+            silence_chunks: 40,     // ~0.9s of silence before stopping (slightly faster)
+            min_speech_chunks: 7,   // ~0.16s - captures short answers (not very short)
             pre_speech_chunks: 12,  // ~0.27s - enough to catch word start
-            noise_gate_threshold: 0.003, // Stronger noise filtering
+            noise_gate_threshold: 0.002, // Lower noise gate - less aggressive filtering
             max_recording_duration_secs: 180, // 3 minutes default
         }
     }

@@ -3,7 +3,6 @@ import { useApp } from "@/contexts";
 import { MAX_FILES } from "@/config";
 import {
   fetchAIResponse,
-  saveConversation,
   getConversationById,
   generateConversationTitle,
   shouldUsePluelyAPI,
@@ -65,8 +64,6 @@ export const useChatCompletion = (
     attachedFiles: [],
   });
 
-  const [micOpen, setMicOpen] = useState(false);
-  const [isRecording, setIsRecording] = useState(false);
   const [isFilesPopoverOpen, setIsFilesPopoverOpen] = useState(false);
   const [isScreenshotLoading, setIsScreenshotLoading] = useState(false);
 
@@ -107,8 +104,7 @@ export const useChatCompletion = (
         attachedFiles: [...prev.attachedFiles, attachedFile],
       }));
     } catch (error) {
-      console.error("Failed to process file:", error);
-    }
+      }
   }, []);
 
   const removeFile = useCallback((fileId: string) => {
@@ -317,8 +313,7 @@ export const useChatCompletion = (
             try {
               existingConversation = await getConversationById(conversationId);
             } catch (error) {
-              console.error("Failed to get existing conversation:", error);
-            }
+              }
           }
 
           const title =
@@ -337,23 +332,9 @@ export const useChatCompletion = (
             updatedAt: timestamp,
           };
 
-          try {
-            await saveConversation(conversation);
-
-            // Reload conversation from database to ensure consistency
-            const updatedConversation = await getConversationById(
-              conversationId
-            );
-            if (updatedConversation) {
-              setMessages(updatedConversation);
-            }
-          } catch (error) {
-            console.error("Failed to save conversation:", error);
-            setState((prev) => ({
-              ...prev,
-              error: "Failed to save conversation. Please try again.",
-            }));
-          }
+          // Conversation saving removed for simplified app
+          // Just update local state
+          setMessages(conversation);
         }
       } catch (error) {
         // Only show error if not aborted
@@ -460,7 +441,6 @@ export const useChatCompletion = (
           }));
         }
       } catch (error) {
-        console.error("Failed to process screenshot:", error);
         setState((prev) => ({
           ...prev,
           error:
@@ -625,8 +605,7 @@ export const useChatCompletion = (
             await handleScreenshotSubmit(base64 as string);
           }
         } catch (error) {
-          console.error("Error processing selection:", error);
-        } finally {
+          } finally {
           setIsScreenshotLoading(false);
           screenshotInitiatedByThisContext.current = false;
           setTimeout(() => {
@@ -680,10 +659,6 @@ export const useChatCompletion = (
     submit,
     cancel,
     setState,
-    isRecording,
-    setIsRecording,
-    micOpen,
-    setMicOpen,
     screenshotConfiguration,
     setScreenshotConfiguration,
     handleScreenshotSubmit,

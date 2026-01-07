@@ -6,7 +6,6 @@ import { getShortcutsConfig } from "@/lib";
 // Global singleton to prevent multiple event listeners in StrictMode
 let globalEventListeners: {
   focus?: UnlistenFn;
-  audio?: UnlistenFn;
   screenshot?: UnlistenFn;
   systemAudio?: UnlistenFn;
   customShortcut?: UnlistenFn;
@@ -18,7 +17,6 @@ let lastScreenshotEventTime = 0;
 
 export const useGlobalShortcuts = () => {
   const inputRef = useRef<HTMLInputElement | null>(null);
-  const audioCallbackRef = useRef<(() => void) | null>(null);
   const screenshotCallbackRef = useRef<(() => void) | null>(null);
   const systemAudioCallbackRef = useRef<(() => void) | null>(null);
   const customShortcutCallbacksRef = useRef<Map<string, () => void>>(new Map());
@@ -28,7 +26,6 @@ export const useGlobalShortcuts = () => {
       const registered = await invoke<boolean>("check_shortcuts_registered");
       return registered;
     } catch (error) {
-      console.error("Failed to check shortcuts:", error);
       return false;
     }
   }, []);
@@ -43,7 +40,6 @@ export const useGlobalShortcuts = () => {
       );
       return shortcuts;
     } catch (error) {
-      console.error("Failed to get shortcuts:", error);
       return null;
     }
   }, []);
@@ -54,7 +50,6 @@ export const useGlobalShortcuts = () => {
       await invoke("update_shortcuts", { config });
       return true;
     } catch (error) {
-      console.error("Failed to update shortcuts:", error);
       return false;
     }
   }, []);
@@ -62,11 +57,6 @@ export const useGlobalShortcuts = () => {
   // Register input element for auto-focus
   const registerInputRef = useCallback((input: HTMLInputElement | null) => {
     inputRef.current = input;
-  }, []);
-
-  // Register audio callback
-  const registerAudioCallback = useCallback((callback: () => void) => {
-    audioCallbackRef.current = callback;
   }, []);
 
   // Register screenshot callback
@@ -104,46 +94,37 @@ export const useGlobalShortcuts = () => {
           try {
             globalEventListeners.focus();
           } catch (error) {
-            console.warn("Error cleaning up focus listener:", error);
-          }
-        }
-        if (globalEventListeners.audio) {
-          try {
-            globalEventListeners.audio();
-          } catch (error) {
-            console.warn("Error cleaning up audio listener:", error);
-          }
-        }
-        if (globalEventListeners.screenshot) {
-          try {
-            globalEventListeners.screenshot();
-          } catch (error) {
-            console.warn("Error cleaning up screenshot listener:", error);
-          }
+            }
         }
         if (globalEventListeners.systemAudio) {
           try {
             globalEventListeners.systemAudio();
           } catch (error) {
-            console.warn("Error cleaning up system audio listener:", error);
-          }
+            }
+        }
+        if (globalEventListeners.screenshot) {
+          try {
+            globalEventListeners.screenshot();
+          } catch (error) {
+            }
+        }
+        if (globalEventListeners.systemAudio) {
+          try {
+            globalEventListeners.systemAudio();
+          } catch (error) {
+            }
         }
         if (globalEventListeners.customShortcut) {
           try {
             globalEventListeners.customShortcut();
           } catch (error) {
-            console.warn("Error cleaning up custom shortcut listener:", error);
-          }
+            }
         }
         if (globalEventListeners.registrationError) {
           try {
             globalEventListeners.registrationError();
           } catch (error) {
-            console.warn(
-              "Error cleaning up shortcut registration error listener:",
-              error
-            );
-          }
+            }
         }
 
         // Listen for focus text input event
@@ -155,14 +136,6 @@ export const useGlobalShortcuts = () => {
           }, 100);
         });
         globalEventListeners.focus = unlistenFocus;
-
-        // Listen for audio recording event
-        const unlistenAudio = await listen("start-audio-recording", () => {
-          if (audioCallbackRef.current) {
-            audioCallbackRef.current();
-          }
-        });
-        globalEventListeners.audio = unlistenAudio;
 
         // Listen for screenshot trigger event with debouncing
         const unlistenScreenshot = await listen("trigger-screenshot", () => {
@@ -179,23 +152,16 @@ export const useGlobalShortcuts = () => {
           if (screenshotCallbackRef.current) {
             try {
               Promise.resolve(screenshotCallbackRef.current())
-                .catch((error) => {
-                  console.error("Screenshot shortcut callback failed:", error);
-                })
+                .catch(() => {
+                  // Screenshot callback failed
+                  })
                 .then(() => {
                   // no-op
                 });
             } catch (error) {
-              console.error(
-                "Failed to run screenshot shortcut callback:",
-                error
-              );
-            }
+              }
           } else {
-            console.warn(
-              "Screenshot shortcut triggered but no callback registered."
-            );
-          }
+            }
         });
         globalEventListeners.screenshot = unlistenScreenshot;
 
@@ -216,10 +182,7 @@ export const useGlobalShortcuts = () => {
             if (callback) {
               callback();
             } else {
-              console.warn(
-                `No callback registered for custom shortcut: ${actionId}`
-              );
-            }
+              }
           }
         );
         globalEventListeners.customShortcut = unlistenCustomShortcut;
@@ -235,8 +198,7 @@ export const useGlobalShortcuts = () => {
         });
         globalEventListeners.registrationError = unlistenRegistrationError;
       } catch (error) {
-        console.error("Failed to setup event listeners:", error);
-      }
+        }
     };
 
     setupEventListeners();
@@ -247,7 +209,6 @@ export const useGlobalShortcuts = () => {
     getShortcuts,
     updateShortcuts,
     registerInputRef,
-    registerAudioCallback,
     registerScreenshotCallback,
     registerSystemAudioCallback,
     registerCustomShortcutCallback,

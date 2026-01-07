@@ -12,10 +12,13 @@ import {
   updateAlwaysOnTop,
   updateAutostart,
   updateScreenShareVisibility,
+  updateMeetingMode,
+  updateUserId,
   CustomizableState,
   DEFAULT_CUSTOMIZABLE_STATE,
   CursorType,
   updateCursorType,
+  MeetingMode,
 } from "@/lib/storage";
 import { IContextType, ScreenshotConfig, TYPE_PROVIDER } from "@/types";
 import curl2Json from "@bany/curl-to-json";
@@ -60,7 +63,6 @@ const validateAndProcessCurlProviders = (
         return provider;
       });
   } catch (e) {
-    console.warn(`Failed to parse custom ${providerType} providers`, e);
     return [];
   }
 };
@@ -159,8 +161,7 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
           });
         }
       } catch {
-        console.warn("Failed to parse screenshot configuration");
-      }
+        }
     }
 
     // Load custom AI providers
@@ -201,7 +202,7 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
     const customizableState = getCustomizableState();
     setCustomizable(customizableState);
 
-    updateCursor(customizableState.cursor.type || "invisible");
+    updateCursor(customizableState.cursor.type || "default");
 
     const stored = safeLocalStorage.getItem(STORAGE_KEYS.CUSTOMIZABLE);
     if (!stored) {
@@ -211,13 +212,13 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
       // check if we need to update the schema
       try {
         const parsed = JSON.parse(stored);
-        if (!parsed.autostart || !parsed.screenShare) {
+        if (!parsed.autostart || !parsed.screenShare || !parsed.meetingMode || !parsed.userId) {
           // save the merged state with new properties
           setCustomizableState(customizableState);
-          updateCursor(customizableState.cursor.type || "invisible");
+          updateCursor(customizableState.cursor.type || "default");
         }
       } catch (error) {
-        console.debug("Failed to check customizable state schema:", error);
+        // Failed to check customizable state schema
       }
     }
 
@@ -258,23 +259,32 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
 
   // Load data on mount
   useEffect(() => {
+    // Load data synchronously first (fast)
+    loadData();
+    
+    // Initialize app asynchronously (non-blocking)
     const initializeApp = async () => {
       // Load license and data
       await getActiveLicenseStatus();
 
-      // Track app start
-      try {
-        const appVersion = await invoke<string>("get_app_version");
-        const storage = await invoke<{
-          instance_id: string;
-        }>("secure_storage_get");
-        await trackAppStart(appVersion, storage.instance_id || "");
-      } catch (error) {
-        console.debug("Failed to track app start:", error);
-      }
+      // Track app start (non-blocking, fire and forget)
+      // Don't await this to prevent blocking app startup
+      invoke<string>("get_app_version")
+        .then(async (appVersion) => {
+          try {
+            const storage = await invoke<{
+              instance_id: string;
+            }>("secure_storage_get");
+            await trackAppStart(appVersion, storage.instance_id || "");
+          } catch (error) {
+            // Failed to track app start
+          }
+        })
+        .catch(() => {
+          // Failed to get app version
+        });
     };
-    // Load data
-    loadData();
+    
     initializeApp();
   }, []);
 
@@ -294,8 +304,7 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
           }),
         ]);
       } catch (error) {
-        console.error("Failed to apply customizable settings:", error);
-      }
+        }
     };
 
     applyCustomizableSettings();
@@ -322,8 +331,7 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
           safeLocalStorage.setItem(STORAGE_KEYS.AUTOSTART_INITIALIZED, "true");
         }
       } catch (error) {
-        console.debug("Autostart initialization skipped:", error);
-      }
+        }
     };
 
     initializeAutostart();
@@ -335,8 +343,7 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
       try {
         await invoke("set_app_icon_visibility", { visible: isVisible });
       } catch (error) {
-        console.error("Failed to set app icon visibility:", error);
-      }
+        }
     };
 
     const unlistenHide = listen("handle-app-icon-on-hide", async () => {
@@ -417,7 +424,6 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
     variables: Record<string, string>;
   }) => {
     if (provider && !allAiProviders.some((p) => p.id === provider)) {
-      console.warn(`Invalid AI provider ID: ${provider}`);
       return;
     }
 
@@ -437,7 +443,6 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
     variables: Record<string, string>;
   }) => {
     if (provider && !allSttProviders.some((p) => p.id === provider)) {
-      console.warn(`Invalid STT provider ID: ${provider}`);
       return;
     }
 
@@ -452,8 +457,7 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
       await invoke("set_app_icon_visibility", { visible: isVisible });
       loadData();
     } catch (error) {
-      console.error("Failed to toggle app icon visibility:", error);
-    }
+      }
   };
 
   const toggleAlwaysOnTop = async (isEnabled: boolean) => {
@@ -463,8 +467,7 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
       await invoke("set_always_on_top", { enabled: isEnabled });
       loadData();
     } catch (error) {
-      console.error("Failed to toggle always on top:", error);
-    }
+      }
   };
 
   const toggleAutostart = async (isEnabled: boolean) => {
@@ -478,7 +481,6 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
       }
       loadData();
     } catch (error) {
-      console.error("Failed to toggle autostart:", error);
       const revertedState = updateAutostart(!isEnabled);
       setCustomizable(revertedState);
     }
@@ -498,8 +500,19 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
       await invoke("set_screen_share_visibility", { visible: showOnScreenShare });
       loadData();
     } catch (error) {
-      console.error("Failed to toggle screen share visibility:", error);
-    }
+      }
+  };
+
+  const toggleMeetingMode = (mode: MeetingMode) => {
+    const newState = updateMeetingMode(mode);
+    setCustomizable(newState);
+    loadData();
+  };
+
+  const setUserId = (value: string) => {
+    const newState = updateUserId(value);
+    setCustomizable(newState);
+    loadData();
   };
 
   const setPluelyApiEnabled = (enabled: boolean) => {
@@ -527,6 +540,8 @@ export const AppProvider = ({ children }: { children: ReactNode }) => {
     toggleAlwaysOnTop,
     toggleAutostart,
     toggleScreenShareVisibility,
+    toggleMeetingMode,
+    setUserId,
     loadData,
     pluelyApiEnabled,
     setPluelyApiEnabled,

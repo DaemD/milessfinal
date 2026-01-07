@@ -40,7 +40,6 @@ export const getResponseSettings = (): ResponseSettings => {
           : DEFAULT_RESPONSE_SETTINGS.autoScroll,
     };
   } catch (error) {
-    console.error("Failed to get response settings:", error);
     return DEFAULT_RESPONSE_SETTINGS;
   }
 };
@@ -55,8 +54,7 @@ export const setResponseSettings = (settings: ResponseSettings): void => {
       JSON.stringify(settings)
     );
   } catch (error) {
-    console.error("Failed to save response settings:", error);
-  }
+    }
 };
 
 /**

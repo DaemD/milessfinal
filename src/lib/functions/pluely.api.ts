@@ -9,7 +9,6 @@ export async function shouldUsePluelyAPI(): Promise<boolean> {
       safeLocalStorage.getItem(STORAGE_KEYS.PLUELY_API_ENABLED) === "true";
     return pluelyApiEnabled;
   } catch (error) {
-    console.warn("Failed to check Pluely API availability:", error);
     return false;
   }
 }

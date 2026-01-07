@@ -64,8 +64,7 @@ export function useCustomAiProviders() {
         loadData(); // Refresh data
       }
     } catch (error) {
-      console.error("Error deleting custom provider:", error);
-    }
+      }
   };
 
   const cancelDelete = () => {
@@ -138,8 +137,7 @@ export function useCustomAiProviders() {
         }
       }
     } catch (error) {
-      console.error("Error saving custom provider:", error);
-    }
+      }
   };
 
   return {

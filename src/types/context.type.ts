@@ -1,6 +1,6 @@
 import { Dispatch, SetStateAction } from "react";
 import { ScreenshotConfig, TYPE_PROVIDER } from "@/types";
-import { CursorType, CustomizableState } from "@/lib/storage";
+import { CursorType, CustomizableState, MeetingMode } from "@/lib/storage";
 
 export type IContextType = {
   systemPrompt: string;
@@ -40,6 +40,8 @@ export type IContextType = {
   toggleAlwaysOnTop: (isEnabled: boolean) => Promise<void>;
   toggleAutostart: (isEnabled: boolean) => Promise<void>;
   toggleScreenShareVisibility: (showOnScreenShare: boolean) => Promise<void>;
+  toggleMeetingMode: (mode: MeetingMode) => void;
+  setUserId: (value: string) => void;
   loadData: () => void;
   pluelyApiEnabled: boolean;
   setPluelyApiEnabled: (enabled: boolean) => void;

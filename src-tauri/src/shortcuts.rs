@@ -10,7 +10,6 @@ use tokio::time::{sleep, Duration};
 #[cfg(target_os = "macos")]
 use tauri_nspanel::{ManagerExt, WebviewWindowExt};
 
-use crate::window::create_dashboard_window;
 // State for window visibility
 pub struct WindowVisibility {
     #[allow(dead_code)]
@@ -99,7 +98,6 @@ pub fn setup_global_shortcuts<R: Runtime>(
 /// Handle shortcut action based on action_id
 pub fn handle_shortcut_action<R: Runtime>(app: &AppHandle<R>, action_id: &str) {
     match action_id {
-        "toggle_dashboard" => handle_toggle_dashboard(app),
         "toggle_window" => handle_toggle_window(app),
         "focus_input" => handle_focus_input(app),
         "move_window_up" => handle_move_window(app, "up"),
@@ -326,7 +324,7 @@ pub fn update_shortcuts<R: Runtime>(
     app: AppHandle<R>,
     config: ShortcutsConfig,
 ) -> Result<(), String> {
-    eprintln!("Updating shortcuts with {} bindings", config.bindings.len());
+    eprintln!("✅ Frontend sent shortcuts config with {} bindings", config.bindings.len());
 
     let mut shortcuts_to_register = Vec::new();
 
@@ -698,38 +696,6 @@ pub fn set_screen_share_visibility<R: Runtime>(
     Ok(())
 }
 
-/// Handle toggle dashboard shortcut
-fn handle_toggle_dashboard<R: Runtime>(app: &AppHandle<R>) {
-    use tauri::Manager;
-    if let Some(dashboard_window) = app.get_webview_window("dashboard") {
-        match dashboard_window.is_visible() {
-            Ok(true) => {
-                // Window is visible, hide it
-                if let Err(e) = dashboard_window.hide() {
-                    eprintln!("Failed to hide dashboard window: {}", e);
-                }
-            }
-            Ok(false) => {
-                // Window is hidden, show and focus it
-                if let Err(e) = dashboard_window.show() {
-                    eprintln!("Failed to show dashboard window: {}", e);
-                }
-                if let Err(e) = dashboard_window.set_focus() {
-                    eprintln!("Failed to focus dashboard window: {}", e);
-                }
-            }
-            Err(e) => {
-                eprintln!("Failed to check dashboard visibility: {}", e);
-            }
-        }
-    } else {
-        // Window doesn't exist, create it
-        match create_dashboard_window(app) {
-            Ok(_) => eprintln!("Dashboard window created successfully"),
-            Err(e) => eprintln!("Failed to create dashboard window: {}", e),
-        }
-    }
-}
 
 /// Handle focus input shortcut
 fn handle_focus_input<R: Runtime>(app: &AppHandle<R>) {

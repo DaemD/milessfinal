@@ -60,7 +60,6 @@ export const Updater = () => {
         setUpdateState("uptodate");
       }
     } catch (err) {
-      console.error("Failed to check for updates:", err);
       setUpdateState("error");
       setIsPopoverOpen(false);
     }
@@ -111,7 +110,6 @@ export const Updater = () => {
         await relaunch();
       }, 2000);
     } catch (err) {
-      console.error("Failed to download/install update:", err);
       setUpdateState("failed");
       // Keep the popover open so user can try again
       setIsPopoverOpen(true);

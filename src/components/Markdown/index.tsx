@@ -205,8 +205,7 @@ const COMPONENTS = {
         try {
           await openUrl(href);
         } catch (error) {
-          console.error("Failed to open URL:", error);
-        }
+          }
       }
     };
 

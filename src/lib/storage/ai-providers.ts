@@ -12,7 +12,6 @@ export function getCustomAiProviders(): TYPE_PROVIDER[] {
       (p: any) => p.id && p.isCustom && typeof p.curl === "string"
     );
   } catch (error) {
-    console.error("Error retrieving custom AI providers:", error);
     return [];
   }
 }
@@ -25,8 +24,7 @@ export function setCustomAiProviders(providers: TYPE_PROVIDER[]): void {
       JSON.stringify(providers)
     );
   } catch (error) {
-    console.error("Error setting custom AI providers:", error);
-  }
+    }
 }
 
 export function addCustomAiProvider(
@@ -46,7 +44,6 @@ export function addCustomAiProvider(
     setCustomAiProviders(providers);
     return provider;
   } catch (error) {
-    console.error("Error adding custom AI provider:", error);
     return null;
   }
 }
@@ -63,7 +60,6 @@ export function updateCustomAiProvider(
     setCustomAiProviders(providers);
     return true;
   } catch (error) {
-    console.error("Error updating custom AI provider:", error);
     return false;
   }
 }
@@ -76,7 +72,6 @@ export function removeCustomAiProvider(id: string): boolean {
     setCustomAiProviders(filtered);
     return true;
   } catch (error) {
-    console.error("Error removing custom AI provider:", error);
     return false;
   }
 }

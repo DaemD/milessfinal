@@ -14,7 +14,6 @@ export const useVersion = () => {
         setVersion(appVersion);
         setError(null);
       } catch (err) {
-        console.error("Failed to fetch version:", err);
         setError("Failed to load version");
         setVersion("Unknown");
       } finally {

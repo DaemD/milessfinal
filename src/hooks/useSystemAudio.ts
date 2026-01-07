@@ -1,28 +1,17 @@
 import { useEffect, useState, useCallback, useRef } from "react";
-import { useWindowResize, useGlobalShortcuts } from ".";
+import { useWindowResize, useGlobalShortcuts, useMeetingMode } from ".";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { fetch as tauriFetch } from "@tauri-apps/plugin-http";
 import { useApp } from "@/contexts";
-import { fetchSTT, fetchAIResponse } from "@/lib/functions";
-import { getHardcodedSTTProvider, getHardcodedAIProvider } from "@/lib/functions/openai-config";
 import {
   DEFAULT_QUICK_ACTIONS,
-  DEFAULT_SYSTEM_PROMPT,
   STORAGE_KEYS,
 } from "@/config";
 import {
   safeLocalStorage,
-  shouldUsePluelyAPI,
-  generateConversationTitle,
-  saveConversation,
-  CONVERSATION_SAVE_DEBOUNCE_MS,
-  generateConversationId,
-  generateMessageId,
 } from "@/lib";
-import { Message } from "@/types/completion";
-import { TYPE_PROVIDER } from "@/types";
-import { getUserSettings } from "@/lib/database/user-settings.action";
+import { getMeetingId } from "@/lib/meeting-id";
 
 // VAD Configuration interface matching Rust
 export interface VadConfig {
@@ -37,41 +26,35 @@ export interface VadConfig {
   max_recording_duration_secs: number;
 }
 
-// OPTIMIZED VAD defaults - matches backend exactly for perfect performance
+// OPTIMIZED VAD defaults - more sensitive to catch all speech
 const DEFAULT_VAD_CONFIG: VadConfig = {
   enabled: true,
   hop_size: 1024,
-  sensitivity_rms: 0.012, // Much less sensitive - only real speech
-  peak_threshold: 0.035, // Higher threshold - filters clicks/noise
-  silence_chunks: 45, // ~1.0s of required silence
-  min_speech_chunks: 7, // ~0.16s - captures short answers
+  sensitivity_rms: 0.008, // More sensitive - catches quieter speech
+  peak_threshold: 0.025, // Lower threshold - catches more speech
+  silence_chunks: 40, // ~0.9s of required silence (slightly faster)
+  min_speech_chunks: 7, // ~0.16s - captures short answers (not very short)
   pre_speech_chunks: 12, // ~0.27s - enough to catch word start
-  noise_gate_threshold: 0.003, // Stronger noise filtering
+  noise_gate_threshold: 0.002, // Lower noise gate - less aggressive filtering
   max_recording_duration_secs: 180, // 3 minutes default
 };
 
-// Chat message interface (reusing from useCompletion)
-interface ChatMessage {
-  id: string;
-  role: "user" | "assistant" | "system";
-  content: string;
-  timestamp: number;
-}
 
-// Conversation interface (reusing from useCompletion)
-export interface ChatConversation {
-  id: string;
-  title: string;
-  messages: ChatMessage[];
-  createdAt: number;
-  updatedAt: number;
-}
 
 export type useSystemAudioType = ReturnType<typeof useSystemAudio>;
+
+// Transcription chunk interface for General Meeting Mode
+interface TranscriptionChunk {
+  text: string;
+  timestamp: number;
+  start: number;
+  end: number;
+}
 
 export function useSystemAudio() {
   const { resizeWindow } = useWindowResize();
   const globalShortcuts = useGlobalShortcuts();
+  const { currentMode } = useMeetingMode();
   const [isPopoverOpen, setIsPopoverOpen] = useState(false);
   const [capturing, setCapturing] = useState(false);
   const [isProcessing, setIsProcessing] = useState(false);
@@ -92,13 +75,11 @@ export function useSystemAudio() {
   const [stream, setStream] = useState<MediaStream | null>(null); // for audio visualizer
   const streamRef = useRef<MediaStream | null>(null);
 
-  const [conversation, setConversation] = useState<ChatConversation>({
-    id: "",
-    title: "",
-    messages: [],
-    createdAt: 0,
-    updatedAt: 0,
-  });
+  // General Meeting Mode state
+  const [recentTranscriptions, setRecentTranscriptions] = useState<TranscriptionChunk[]>([]);
+  const chunkIntervalRef = useRef<NodeJS.Timeout | null>(null);
+  const generalMeetingAudioChunksRef = useRef<Array<{ audio: string; start: number; end: number }>>([]);
+  const generalMeetingStartTimeRef = useRef<number | null>(null);
 
   // Context management states
   const [useSystemPrompt, setUseSystemPrompt] = useState<boolean>(true);
@@ -109,8 +90,6 @@ export function useSystemAudio() {
     selectedAudioDevices,
   } = useApp();
   const abortControllerRef = useRef<AbortController | null>(null);
-  const saveTimeoutRef = useRef<NodeJS.Timeout | null>(null);
-  const isSavingRef = useRef<boolean>(false);
   const scrollAreaRef = useRef<HTMLDivElement>(null);
   const speechStartTimeRef = useRef<number | null>(null);
   const speechEndTimeRef = useRef<number | null>(null);
@@ -127,8 +106,7 @@ export function useSystemAudio() {
         setUseSystemPrompt(parsed.useSystemPrompt ?? true);
         setContextContent(parsed.contextContent ?? "");
       } catch (error) {
-        console.error("Failed to load system audio context:", error);
-      }
+        }
     }
 
     // Load VAD config
@@ -138,8 +116,7 @@ export function useSystemAudio() {
         const parsed = JSON.parse(savedVadConfig);
         setVadConfig(parsed);
       } catch (error) {
-        console.error("Failed to load VAD config:", error);
-      }
+        }
     }
   }, []);
 
@@ -153,7 +130,6 @@ export function useSystemAudio() {
         const parsed = JSON.parse(savedActions);
         setQuickActions(parsed);
       } catch (error) {
-        console.error("Failed to load quick actions:", error);
         setQuickActions(DEFAULT_QUICK_ACTIONS);
       }
     } else {
@@ -171,8 +147,7 @@ export function useSystemAudio() {
           speechStartTimeRef.current = Date.now();
         });
       } catch (err) {
-        console.error("Failed to setup speech-start listener:", err);
-      }
+        }
     };
 
     setupSpeechStartListener();
@@ -213,7 +188,6 @@ export function useSystemAudio() {
         // Audio encoding errors
         errorUnlisten = await listen("audio-encoding-error", (event) => {
           const errorMsg = event.payload as string;
-          console.error("Audio encoding error:", errorMsg);
           setError(`Failed to process audio: ${errorMsg}`);
           setIsProcessing(false);
           setIsAIProcessing(false);
@@ -221,14 +195,11 @@ export function useSystemAudio() {
         });
 
         // Speech discarded (too short)
-        discardedUnlisten = await listen("speech-discarded", (event) => {
-          const reason = event.payload as string;
-          console.log("Speech discarded:", reason);
-          // Don't show error - this is expected behavior
+        discardedUnlisten = await listen("speech-discarded", () => {
+          // Speech discarded - expected behavior
         });
       } catch (err) {
-        console.error("Failed to setup continuous recording listeners:", err);
-      }
+        }
     };
 
     setupContinuousListeners();
@@ -256,114 +227,105 @@ export function useSystemAudio() {
             speechEndTimeRef.current = Date.now();
 
             const base64Audio = event.payload as string;
-            // Convert to blob
-            const binaryString = atob(base64Audio);
-            const bytes = new Uint8Array(binaryString.length);
-            for (let i = 0; i < binaryString.length; i++) {
-              bytes[i] = binaryString.charCodeAt(i);
-            }
-            const audioBlob = new Blob([bytes], { type: "audio/wav" });
 
-            const usePluelyAPI = await shouldUsePluelyAPI();
             setIsProcessing(true);
-
-            let sttPromise: Promise<string>;
-            if (usePluelyAPI) {
-              // Use Pluely API if enabled
-              sttPromise = fetchSTT({
-                provider: undefined,
-                selectedProvider: { provider: "", variables: {} },
-                audio: audioBlob,
-              });
-            } else {
-              // Use hardcoded OpenAI Whisper
-              const { provider, selectedProvider } = getHardcodedSTTProvider();
-              sttPromise = fetchSTT({
-                provider,
-                selectedProvider,
-                audio: audioBlob,
-              });
-            }
-
-            const timeoutPromise = new Promise<string>((_, reject) => {
-              setTimeout(
-                () => reject(new Error("Speech transcription timed out (30s)")),
-                30000
-              );
-            });
+            setError("");
 
             try {
-              const transcription = await Promise.race([
-                sttPromise,
-                timeoutPromise,
-              ]);
+              // Get username and timestamps
+              // Use sessionStartTime as fallback if speech-start event didn't fire
+              const startTime = speechStartTimeRef.current || sessionStartTimeRef.current;
+              const endTime = speechEndTimeRef.current;
+              const sessionStartTime = sessionStartTimeRef.current;
 
-              if (transcription.trim()) {
-                setLastTranscription(transcription);
-                setError("");
-
-                // Send transcription to API in parallel (fire-and-forget)
-                const startTime = speechStartTimeRef.current;
-                const endTime = speechEndTimeRef.current;
-                const sessionStartTime = sessionStartTimeRef.current;
-                
-                if (startTime !== null && endTime !== null && sessionStartTime !== null) {
-                  // Fire-and-forget: don't await, don't block
-                  // Get username from database and send transcription
-                  getUserSettings()
-                    .then((userSettings) => {
-                      if (!userSettings || !userSettings.username) {
-                        console.warn("No username found, skipping transcription send");
-                        return;
-                      }
-
-                      // Convert timestamps from milliseconds to seconds relative to session start
-                      const startSeconds = (startTime - sessionStartTime) / 1000.0;
-                      const endSeconds = (endTime - sessionStartTime) / 1000.0;
-
-                      // Use Tauri HTTP plugin to bypass CORS restrictions
-                      return tauriFetch("https://meetpmap-production.up.railway.app/api/transcript", {
-                        method: "POST",
-                        headers: {
-                          "Content-Type": "application/json",
-                        },
-                        body: JSON.stringify({
-                          text: transcription,
-                          start: startSeconds,
-                          end: endSeconds,
-                          user_id: userSettings.username,
-                        }),
-                      });
-                    })
-                    .catch((err) => {
-                      console.error("Failed to send transcription to API:", err);
-                    });
-
-                  // Reset times for next segment
-                  speechStartTimeRef.current = null;
-                  speechEndTimeRef.current = null;
-                }
-
-                const effectiveSystemPrompt = useSystemPrompt
-                  ? systemPrompt || DEFAULT_SYSTEM_PROMPT
-                  : contextContent || DEFAULT_SYSTEM_PROMPT;
-
-                const previousMessages = conversation.messages.map((msg) => {
-                  return { role: msg.role, content: msg.content };
-                });
-
-                await processWithAI(
-                  transcription,
-                  effectiveSystemPrompt,
-                  previousMessages
-                );
-              } else {
-                setError("Received empty transcription");
+              if (startTime === null || endTime === null || sessionStartTime === null) {
+                throw new Error("Timestamps not available");
               }
-            } catch (sttError: any) {
-              console.error("STT Error:", sttError);
-              setError(sttError.message || "Failed to transcribe audio");
+
+              // Get meeting ID (creates one via API if it doesn't exist)
+              const meetingId = await getMeetingId();
+
+              // Convert timestamps from milliseconds to seconds relative to session start
+              const startSeconds = (startTime - sessionStartTime) / 1000.0;
+              const endSeconds = (endTime - sessionStartTime) / 1000.0;
+
+              // Call backend transcription endpoint
+              const transcribeResponse = await tauriFetch(
+                "https://meetpmap-production.up.railway.app/api/transcribe",
+                {
+                  method: "POST",
+                  headers: {
+                    "Content-Type": "application/json",
+                  },
+                  body: JSON.stringify({
+                    audio: base64Audio,
+                    meeting_id: meetingId,
+                    start: startSeconds,
+                    end: endSeconds,
+                  }),
+                }
+              );
+
+              if (!transcribeResponse.ok) {
+                let errorText = "";
+                try {
+                  errorText = await transcribeResponse.text();
+                } catch {}
+                throw new Error(
+                  `Transcription failed: ${transcribeResponse.status} ${transcribeResponse.statusText}${
+                    errorText ? ` - ${errorText}` : ""
+                  }`
+                );
+              }
+
+              const transcribeResult = await transcribeResponse.json();
+
+              if (transcribeResult.status !== "success" || !transcribeResult.transcription) {
+                throw new Error(
+                  transcribeResult.error || "Failed to get transcription from backend"
+                );
+              }
+
+              const transcription = transcribeResult.transcription.trim();
+
+              if (!transcription) {
+                setError("Received empty transcription");
+                setIsProcessing(false);
+                return;
+              }
+
+              // Display transcription immediately
+              setLastTranscription(transcription);
+              setIsProcessing(false); // Hide transcription loading
+              setError("");
+
+              // Reset times for next segment
+              speechStartTimeRef.current = null;
+              speechEndTimeRef.current = null;
+
+              // In General Meeting Mode, add to recent transcriptions
+              if (currentMode === "general") {
+                const chunk: TranscriptionChunk = {
+                  text: transcription,
+                  timestamp: Date.now(),
+                  start: startSeconds,
+                  end: endSeconds,
+                };
+                setRecentTranscriptions((prev) => {
+                  const updated = [...prev, chunk];
+                  return updated.slice(-10); // Keep only last 10 chunks
+                });
+              }
+
+              // Only call AI in Interview Mode
+              // General Meeting Mode handles AI responses via Help button only
+              if (currentMode === "interview") {
+                await processWithAI(transcription);
+              }
+            } catch (transcribeError: any) {
+              setError(transcribeError.message || "Failed to transcribe audio");
               setIsPopoverOpen(true);
+              setIsProcessing(false);
             }
           } catch (err) {
             setError("Failed to process speech");
@@ -383,7 +345,10 @@ export function useSystemAudio() {
     };
   }, [
     capturing,
-    conversation.messages.length,
+    currentMode,
+    useSystemPrompt,
+    systemPrompt,
+    contextContent,
   ]);
 
   // Context management functions
@@ -399,8 +364,7 @@ export function useSystemAudio() {
           JSON.stringify(contextSettings)
         );
       } catch (error) {
-        console.error("Failed to save context settings:", error);
-      }
+        }
     },
     []
   );
@@ -429,8 +393,7 @@ export function useSystemAudio() {
         JSON.stringify(actions)
       );
     } catch (error) {
-      console.error("Failed to save quick actions:", error);
-    }
+      }
   }, []);
 
   const addQuickAction = useCallback(
@@ -453,20 +416,6 @@ export function useSystemAudio() {
     [quickActions, saveQuickActions]
   );
 
-  const handleQuickActionClick = async (action: string) => {
-    setLastTranscription(action); // Show the action as if it were a transcription
-    setError("");
-
-    const effectiveSystemPrompt = useSystemPrompt
-      ? systemPrompt || DEFAULT_SYSTEM_PROMPT
-      : contextContent || DEFAULT_SYSTEM_PROMPT;
-
-    const previousMessages = conversation.messages.map((msg) => {
-      return { role: msg.role, content: msg.content };
-    });
-
-    await processWithAI(action, effectiveSystemPrompt, previousMessages);
-  };
 
   // Start continuous recording manually
   const startContinuousRecording = useCallback(async () => {
@@ -475,7 +424,10 @@ export function useSystemAudio() {
       setError("");
 
       // Set session start time for relative timestamps
-      sessionStartTimeRef.current = Date.now();
+      const now = Date.now();
+      sessionStartTimeRef.current = now;
+      // Initialize speech start time as fallback
+      speechStartTimeRef.current = now;
 
       const deviceId =
         selectedAudioDevices.output !== "default"
@@ -488,7 +440,6 @@ export function useSystemAudio() {
         deviceId: deviceId,
       });
     } catch (err) {
-      console.error("Failed to start continuous recording:", err);
       setError(`Failed to start recording: ${err}`);
     }
   }, [vadConfig, selectedAudioDevices.output]);
@@ -506,91 +457,209 @@ export function useSystemAudio() {
       setIsProcessing(false);
       setIsRecordingInContinuousMode(false);
     } catch (err) {
-      console.error("Failed to ignore recording:", err);
       setError(`Failed to ignore recording: ${err}`);
     }
   }, [isContinuousMode, isRecordingInContinuousMode]);
 
+  // Send 15-second audio chunk for transcription (General Meeting Mode)
+  // Note: This function is kept for future use when backend supports time-based chunking
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+
+  // Handle Help button click (General Meeting Mode)
+  const handleHelpClick = useCallback(async () => {
+    if (currentMode !== "general" || !capturing) return;
+
+    try {
+      setIsAIProcessing(true);
+      setError("");
+
+      const meetingId = await getMeetingId();
+
+      // Call AI - backend will use stored transcriptions for this meeting_id
+      const aiResponse = await tauriFetch(
+        "https://meetpmap-production.up.railway.app/api/chat/ask",
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            question: "Please provide insights based on the meeting so far.",
+            meeting_id: meetingId,
+          }),
+        }
+      );
+
+      if (!aiResponse.ok) {
+        let errorText = "";
+        try {
+          errorText = await aiResponse.text();
+        } catch {}
+        throw new Error(
+          `AI request failed: ${aiResponse.status} ${aiResponse.statusText}${
+            errorText ? ` - ${errorText}` : ""
+          }`
+        );
+      }
+
+      const aiResult = await aiResponse.json();
+
+      if (aiResult.status !== "success" || !aiResult.answer) {
+        throw new Error(aiResult.error || "Failed to get AI response from backend");
+      }
+
+      setLastAIResponse(aiResult.answer);
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Failed to get AI response"
+      );
+    } finally {
+      setIsAIProcessing(false);
+    }
+  }, [currentMode, capturing, recentTranscriptions]);
+
   // AI Processing function
   const processWithAI = useCallback(
     async (
-      transcription: string,
-      prompt: string,
-      previousMessages: Message[]
+      transcription: string
     ) => {
       if (abortControllerRef.current) {
         abortControllerRef.current.abort();
       }
 
       abortControllerRef.current = new AbortController();
+      const signal = abortControllerRef.current.signal;
 
       try {
         setIsAIProcessing(true);
         setLastAIResponse("");
         setError("");
 
-        let fullResponse = "";
+        // Get meeting ID (creates one via API if it doesn't exist)
+        const meetingId = await getMeetingId();
 
-        const usePluelyAPI = await shouldUsePluelyAPI();
-        let providerConfig: { provider: TYPE_PROVIDER | undefined; selectedProvider: { provider: string; variables: Record<string, string> } };
-        
-        if (usePluelyAPI) {
-          providerConfig = {
-            provider: undefined,
-            selectedProvider: { provider: "", variables: {} },
-          };
-        } else {
-          providerConfig = getHardcodedAIProvider();
+        // Check if aborted before making request
+        if (signal.aborted) {
+          return;
         }
 
-        try {
-          for await (const chunk of fetchAIResponse({
-            provider: providerConfig.provider,
-            selectedProvider: providerConfig.selectedProvider,
-            systemPrompt: prompt,
-            history: previousMessages,
-            userMessage: transcription,
-            imagesBase64: [],
-          })) {
-            fullResponse += chunk;
-            setLastAIResponse((prev) => prev + chunk);
+        // Call backend /api/chat/ask endpoint
+        const aiResponse = await tauriFetch(
+          "https://meetpmap-production.up.railway.app/api/chat/ask",
+          {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify({
+              question: transcription,
+              meeting_id: meetingId,
+            }),
+            signal,
           }
-        } catch (aiError: any) {
-          setError(aiError.message || "Failed to get AI response");
+        );
+
+        // Check if aborted after request
+        if (signal.aborted) {
+          return;
         }
 
-        if (fullResponse) {
-          const timestamp = Date.now();
-          setConversation((prev) => ({
-            ...prev,
-            messages: [
-              {
-                id: generateMessageId("user", timestamp),
-                role: "user" as const,
-                content: transcription,
-                timestamp,
-              },
-              {
-                id: generateMessageId("assistant", timestamp + 1),
-                role: "assistant" as const,
-                content: fullResponse,
-                timestamp: timestamp + 1,
-              },
-              ...prev.messages,
-            ],
-            updatedAt: timestamp,
-            title: prev.title || generateConversationTitle(transcription),
-          }));
+        if (!aiResponse.ok) {
+          let errorText = "";
+          try {
+            errorText = await aiResponse.text();
+          } catch {}
+          throw new Error(
+            `AI request failed: ${aiResponse.status} ${aiResponse.statusText}${
+              errorText ? ` - ${errorText}` : ""
+            }`
+          );
         }
+
+        const aiResult = await aiResponse.json();
+
+        if (aiResult.status !== "success" || !aiResult.answer) {
+          throw new Error(aiResult.error || "Failed to get AI response from backend");
+        }
+
+        const fullResponse = aiResult.answer;
+
+        // Display AI response
+        setLastAIResponse(fullResponse);
       } catch (err) {
-        setError("Failed to get AI response");
+        if (!signal.aborted) {
+          setError(
+            err instanceof Error ? err.message : "Failed to get AI response"
+          );
+        }
       } finally {
         setIsAIProcessing(false);
         // No auto-restart - user manually controls when to start next recording
       }
     },
-    [conversation.messages]
+    []
   );
+
+  const handleQuickActionClick = useCallback(async (action: string) => {
+    setError("");
+    
+    if (currentMode === "general") {
+      // General Meeting Mode: Send the question to AI API
+      if (!capturing) return;
+      
+      try {
+        setIsAIProcessing(true);
+        setLastTranscription(action); // Show the action as if it were a transcription
+        
+        const meetingId = await getMeetingId();
+
+        // Call AI with the specific question - backend will use stored transcriptions for this meeting_id
+        const aiResponse = await tauriFetch(
+          "https://meetpmap-production.up.railway.app/api/chat/ask",
+          {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify({
+              question: action,
+              meeting_id: meetingId,
+            }),
+          }
+        );
+
+        if (!aiResponse.ok) {
+          let errorText = "";
+          try {
+            errorText = await aiResponse.text();
+          } catch {}
+          throw new Error(
+            `AI request failed: ${aiResponse.status} ${aiResponse.statusText}${
+              errorText ? ` - ${errorText}` : ""
+            }`
+          );
+        }
+
+        const aiResult = await aiResponse.json();
+
+        if (aiResult.status !== "success" || !aiResult.answer) {
+          throw new Error(aiResult.error || "Failed to get AI response from backend");
+        }
+
+        setLastAIResponse(aiResult.answer);
+      } catch (err) {
+        setError(
+          err instanceof Error ? err.message : "Failed to get AI response"
+        );
+      } finally {
+        setIsAIProcessing(false);
+      }
+    } else {
+      // Interview Mode: Use existing processWithAI
+      setLastTranscription(action); // Show the action as if it were a transcription
+      await processWithAI(action);
+    }
+  }, [currentMode, capturing, processWithAI]);
 
   const startCapture = useCallback(async () => {
     try {
@@ -603,52 +672,74 @@ export function useSystemAudio() {
         return;
       }
 
-      const isContinuous = !vadConfig.enabled;
-
-      // Set up conversation
-      const conversationId = generateConversationId("sysaudio");
-      setConversation({
-        id: conversationId,
-        title: "",
-        messages: [],
-        createdAt: 0,
-        updatedAt: 0,
-      });
-
       setCapturing(true);
       setIsPopoverOpen(true);
-      setIsContinuousMode(isContinuous);
       setRecordingProgress(0);
 
-      // If continuous mode
-      if (isContinuous) {
+      // Branch based on meeting mode
+      if (currentMode === "general") {
+        // General Meeting Mode: Use VAD to detect speech, collect transcriptions, AI responds via Help button only
+        setIsContinuousMode(false);
         setIsRecordingInContinuousMode(false);
-        return;
+        
+        // Clear previous transcriptions
+        setRecentTranscriptions([]);
+        generalMeetingAudioChunksRef.current = [];
+        generalMeetingStartTimeRef.current = Date.now();
+
+        // Stop any existing capture
+        await invoke<string>("stop_system_audio_capture");
+
+        // Set session start time for relative timestamps
+        sessionStartTimeRef.current = Date.now();
+
+        const deviceId =
+          selectedAudioDevices.output !== "default"
+            ? selectedAudioDevices.output
+            : null;
+
+        // Start capture with VAD (we still need VAD to detect speech chunks)
+        // But we won't auto-call AI - only collect transcriptions
+        await invoke<string>("start_system_audio_capture", {
+          vadConfig: vadConfig,
+          deviceId: deviceId,
+        });
+      } else {
+        // Interview Mode: Use VAD as before
+        const isContinuous = !vadConfig.enabled;
+        setIsContinuousMode(isContinuous);
+        setRecordingProgress(0);
+
+        // If continuous mode (VAD disabled)
+        if (isContinuous) {
+          setIsRecordingInContinuousMode(false);
+          return;
+        }
+
+        // VAD mode: Start recording immediately
+        // Stop any existing capture
+        await invoke<string>("stop_system_audio_capture");
+
+        // Set session start time for relative timestamps
+        sessionStartTimeRef.current = Date.now();
+
+        const deviceId =
+          selectedAudioDevices.output !== "default"
+            ? selectedAudioDevices.output
+            : null;
+
+        // Start capture with VAD config
+        await invoke<string>("start_system_audio_capture", {
+          vadConfig: vadConfig,
+          deviceId: deviceId,
+        });
       }
-
-      // VAD mode: Start recording immediately
-      // Stop any existing capture
-      await invoke<string>("stop_system_audio_capture");
-
-      // Set session start time for relative timestamps
-      sessionStartTimeRef.current = Date.now();
-
-      const deviceId =
-        selectedAudioDevices.output !== "default"
-          ? selectedAudioDevices.output
-          : null;
-
-      // Start capture with VAD config
-      await invoke<string>("start_system_audio_capture", {
-        vadConfig: vadConfig,
-        deviceId: deviceId,
-      });
     } catch (err) {
       const errorMessage = err instanceof Error ? err.message : String(err);
       setError(errorMessage);
       setIsPopoverOpen(true);
     }
-  }, [vadConfig, selectedAudioDevices.output]);
+  }, [vadConfig, selectedAudioDevices.output, currentMode]);
 
   const stopCapture = useCallback(async () => {
     try {
@@ -656,6 +747,12 @@ export function useSystemAudio() {
       if (abortControllerRef.current) {
         abortControllerRef.current.abort();
         abortControllerRef.current = null;
+      }
+
+      // Clear intervals for General Meeting Mode
+      if (chunkIntervalRef.current) {
+        clearInterval(chunkIntervalRef.current);
+        chunkIntervalRef.current = null;
       }
 
       // Stop the audio capture
@@ -672,18 +769,21 @@ export function useSystemAudio() {
       setLastAIResponse("");
       setError("");
       setIsPopoverOpen(false);
+      
+      // Clear General Meeting Mode state
+      setRecentTranscriptions([]);
+      generalMeetingAudioChunksRef.current = [];
+      generalMeetingStartTimeRef.current = null;
     } catch (err) {
       const errorMessage = err instanceof Error ? err.message : String(err);
       setError(`Failed to stop capture: ${errorMessage}`);
-      console.error("Stop capture error:", err);
-    }
+      }
   }, []);
 
   // Manual stop for continuous recording
   const manualStopAndSend = useCallback(async () => {
     try {
       if (!isContinuousMode) {
-        console.warn("Not in continuous mode");
         return;
       }
 
@@ -696,8 +796,7 @@ export function useSystemAudio() {
       const errorMessage = err instanceof Error ? err.message : String(err);
       setError(`Failed to manually stop: ${errorMessage}`);
       setIsProcessing(false); // Clear processing state on error
-      console.error("Manual stop error:", err);
-    }
+      }
   }, [isContinuousMode]);
 
   const handleSetup = useCallback(async () => {
@@ -729,7 +828,9 @@ export function useSystemAudio() {
     const shouldOpenPopover =
       capturing ||
       setupRequired ||
+      isProcessing ||
       isAIProcessing ||
+      !!lastTranscription ||
       !!lastAIResponse ||
       !!error;
     setIsPopoverOpen(shouldOpenPopover);
@@ -737,7 +838,9 @@ export function useSystemAudio() {
   }, [
     capturing,
     setupRequired,
+    isProcessing,
     isAIProcessing,
+    lastTranscription,
     lastAIResponse,
     error,
     resizeWindow,
@@ -764,8 +867,7 @@ export function useSystemAudio() {
           streamRef.current = mediaStream;
           setStream(mediaStream);
         } catch (error) {
-          console.error("Failed to get microphone stream:", error);
-        }
+          }
       } else {
         // Stop all tracks when not capturing
         if (streamRef.current) {
@@ -792,69 +894,6 @@ export function useSystemAudio() {
     };
   }, []);
 
-  // Debounced save to prevent race conditions and improve performance
-  useEffect(() => {
-    // Clear any pending save
-    if (saveTimeoutRef.current) {
-      clearTimeout(saveTimeoutRef.current);
-    }
-
-    // Only debounce if there are messages to save
-    if (
-      !conversation.id ||
-      conversation.updatedAt === 0 ||
-      conversation.messages.length === 0
-    ) {
-      return;
-    }
-
-    // Debounce saves (only save 500ms after last change)
-    saveTimeoutRef.current = setTimeout(async () => {
-      // Don't save if already saving (prevent concurrent saves)
-      if (isSavingRef.current) {
-        return;
-      }
-
-      try {
-        isSavingRef.current = true;
-        await saveConversation(conversation);
-      } catch (error) {
-        console.error("Failed to save system audio conversation:", error);
-      } finally {
-        isSavingRef.current = false;
-      }
-    }, CONVERSATION_SAVE_DEBOUNCE_MS);
-
-    // Cleanup on unmount or dependency change
-    return () => {
-      if (saveTimeoutRef.current) {
-        clearTimeout(saveTimeoutRef.current);
-      }
-    };
-  }, [
-    conversation.messages.length,
-    conversation.title,
-    conversation.id,
-    conversation.updatedAt,
-  ]);
-
-  const startNewConversation = useCallback(() => {
-    setConversation({
-      id: generateConversationId("sysaudio"),
-      title: "",
-      messages: [],
-      createdAt: 0,
-      updatedAt: 0,
-    });
-    setLastTranscription("");
-    setLastAIResponse("");
-    setError("");
-    setSetupRequired(false);
-    setIsProcessing(false);
-    setIsAIProcessing(false);
-    setIsPopoverOpen(false);
-    setUseSystemPrompt(true);
-  }, []);
 
   // Update VAD configuration
   const updateVadConfiguration = useCallback(async (config: VadConfig) => {
@@ -863,8 +902,7 @@ export function useSystemAudio() {
       safeLocalStorage.setItem("vad_config", JSON.stringify(config));
       await invoke("update_vad_config", { config });
     } catch (error) {
-      console.error("Failed to update VAD config:", error);
-    }
+      }
   }, []);
 
   useEffect(() => {
@@ -966,17 +1004,16 @@ export function useSystemAudio() {
     handleSetup,
     isPopoverOpen,
     setIsPopoverOpen,
-    // Conversation management
-    conversation,
-    setConversation,
     // AI processing
     processWithAI,
     // Context management
     useSystemPrompt,
     setUseSystemPrompt: updateUseSystemPrompt,
+    // General Meeting Mode
+    recentTranscriptions,
+    handleHelpClick,
     contextContent,
     setContextContent: updateContextContent,
-    startNewConversation,
     // Window resize
     resizeWindow,
     quickActions,

@@ -13,6 +13,7 @@ import curl2Json from "@bany/curl-to-json";
 import { shouldUsePluelyAPI } from "./pluely.api";
 import { CHUNK_POLL_INTERVAL_MS } from "../chat-constants";
 import { getResponseSettings, RESPONSE_LENGTHS, LANGUAGES } from "@/lib";
+import { getMeetingId } from "@/lib/meeting-id";
 
 function buildEnhancedSystemPrompt(baseSystemPrompt?: string): string {
   const responseSettings = getResponseSettings();
@@ -199,6 +200,88 @@ export async function* fetchAIResponse(params: {
       });
       return;
     }
+
+    // Check if we should use the new Railway API for chat completions
+    if (provider?.id === "openai" && selectedProvider?.provider === "openai") {
+      // Use the new Railway API endpoint
+      try {
+        // Get meeting ID (creates one via API if it doesn't exist)
+        const meetingId = await getMeetingId();
+
+        // Check if aborted before making request
+        if (signal?.aborted) {
+          return;
+        }
+
+        // Prepare request body
+        const requestBody: {
+          question: string;
+          meeting_id: string;
+          image?: string;
+        } = {
+          question: userMessage,
+          meeting_id: meetingId,
+        };
+
+        // Add image if provided (use first image if multiple)
+        if (imagesBase64 && imagesBase64.length > 0) {
+          const imageBase64 = imagesBase64[0];
+          // Format with data URL prefix (recommended format)
+          // Check if already has data URL prefix, if not add it
+          if (imageBase64.startsWith("data:")) {
+            requestBody.image = imageBase64;
+          } else {
+            // Assume JPEG if no prefix, can be adjusted based on actual image type
+            requestBody.image = `data:image/jpeg;base64,${imageBase64}`;
+          }
+        }
+
+        // Make request to Railway API
+        const response = await tauriFetch("https://meetpmap-production.up.railway.app/api/chat/ask", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify(requestBody),
+          signal,
+        });
+
+        // Check if aborted after request
+        if (signal?.aborted) {
+          return;
+        }
+
+        if (!response.ok) {
+          let errorText = "";
+          try {
+            errorText = await response.text();
+          } catch {}
+          yield `API request failed: ${response.status} ${response.statusText}${
+            errorText ? ` - ${errorText}` : ""
+          }`;
+          return;
+        }
+
+        // Parse response
+        const json = await response.json();
+        if (json.status === "success" && json.answer) {
+          yield json.answer;
+        } else {
+          yield `Unexpected response format: ${JSON.stringify(json)}`;
+        }
+        return;
+      } catch (error) {
+        if (signal?.aborted) {
+          return;
+        }
+        throw new Error(
+          `Error in Railway API request: ${
+            error instanceof Error ? error.message : "Unknown error"
+          }`
+        );
+      }
+    }
+
     if (!provider) {
       throw new Error(`Provider not provided`);
     }

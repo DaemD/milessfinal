@@ -205,12 +205,12 @@ export const VadConfigPanel = ({
                 const defaultConfig: VadConfig = {
                   enabled: true,
                   hop_size: 1024,
-                  sensitivity_rms: 0.012,
-                  peak_threshold: 0.035,
-                  silence_chunks: 45,
+                  sensitivity_rms: 0.008,
+                  peak_threshold: 0.025,
+                  silence_chunks: 40,
                   min_speech_chunks: 7,
                   pre_speech_chunks: 12,
-                  noise_gate_threshold: 0.003,
+                  noise_gate_threshold: 0.002,
                   max_recording_duration_secs: 180, // 3 minutes
                 };
                 setLocalConfig(defaultConfig);

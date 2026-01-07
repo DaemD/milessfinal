@@ -95,8 +95,7 @@ export function AudioVisualizer({ stream, isRecording }: AudioVisualizerProps) {
 
       draw();
     } catch (error) {
-      console.error("Error starting visualization:", error);
-    }
+      }
   };
 
   // Calculate the color intensity based on bar height

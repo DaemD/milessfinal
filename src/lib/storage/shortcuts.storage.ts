@@ -60,7 +60,6 @@ export const getShortcutsConfig = (): ShortcutsConfig => {
     }
     return getDefaultShortcutsConfig();
   } catch (error) {
-    console.error("Failed to get shortcuts config:", error);
     return getDefaultShortcutsConfig();
   }
 };
@@ -72,8 +71,7 @@ export const setShortcutsConfig = (config: ShortcutsConfig): void => {
   try {
     localStorage.setItem(STORAGE_KEYS.SHORTCUTS, JSON.stringify(config));
   } catch (error) {
-    console.error("Failed to save shortcuts config:", error);
-  }
+    }
 };
 
 /**

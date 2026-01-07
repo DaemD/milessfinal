@@ -11,11 +11,9 @@ import {
   LoaderIcon,
   AudioLinesIcon,
 } from "lucide-react";
-import { Warning } from "./Warning";
 import { Header } from "./Header";
 import { SetupInstructions } from "./SetupInstructions";
 import { OperationSection } from "./OperationSection";
-import { Context } from "./Context";
 import { VadConfigPanel } from "./VadConfigPanel";
 import { PermissionFlow } from "./PermissionFlow";
 import { useSystemAudioType } from "@/hooks";
@@ -33,12 +31,6 @@ export const SystemAudio = (props: useSystemAudioType) => {
     stopCapture,
     isPopoverOpen,
     setIsPopoverOpen,
-    useSystemPrompt,
-    setUseSystemPrompt,
-    contextContent,
-    setContextContent,
-    startNewConversation,
-    conversation,
     resizeWindow,
     handleSetup,
     quickActions,
@@ -110,7 +102,7 @@ export const SystemAudio = (props: useSystemAudioType) => {
         </Button>
       </PopoverTrigger>
 
-      {capturing || setupRequired || error ? (
+      {capturing || setupRequired || error || lastTranscription || lastAIResponse ? (
         <PopoverContent
           align="end"
           side="bottom"
@@ -270,8 +262,7 @@ export const SystemAudio = (props: useSystemAudioType) => {
                     lastTranscription={lastTranscription}
                     lastAIResponse={lastAIResponse}
                     isAIProcessing={isAIProcessing}
-                    conversation={conversation}
-                    startNewConversation={startNewConversation}
+                    isProcessing={isProcessing}
                     quickActions={quickActions}
                     addQuickAction={addQuickAction}
                     removeQuickAction={removeQuickAction}
@@ -280,13 +271,8 @@ export const SystemAudio = (props: useSystemAudioType) => {
                     showQuickActions={showQuickActions}
                     setShowQuickActions={setShowQuickActions}
                     handleQuickActionClick={handleQuickActionClick}
-                  />
-                  {/* Context Settings */}
-                  <Context
-                    useSystemPrompt={useSystemPrompt}
-                    setUseSystemPrompt={setUseSystemPrompt}
-                    contextContent={contextContent}
-                    setContextContent={setContextContent}
+                    recentTranscriptions={props.recentTranscriptions}
+                    handleHelpClick={props.handleHelpClick}
                   />
 
                   {/* VAD Configuration */}
@@ -302,8 +288,6 @@ export const SystemAudio = (props: useSystemAudioType) => {
                   handleSetup={handleSetup}
                 />
               )}
-              {/* Experimental Warning */}
-              <Warning />
             </div>
           </ScrollArea>
         </PopoverContent>

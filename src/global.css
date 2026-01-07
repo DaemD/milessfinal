@@ -133,6 +133,12 @@
   backdrop-filter: var(--backdrop-blur, none);
 }
 
+[data-slot="popover-content"].settings-popover {
+  background-color: var(--popover) !important;
+  opacity: 1 !important;
+  backdrop-filter: none !important;
+}
+
 * {
   scrollbar-width: thin;
   scrollbar-color: rgb(from var(--muted-foreground) r g b / 0.2) transparent !important;

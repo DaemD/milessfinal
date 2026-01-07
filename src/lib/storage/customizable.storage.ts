@@ -2,6 +2,8 @@ import { STORAGE_KEYS } from "@/config";
 
 export type CursorType = "invisible" | "default" | "auto";
 
+export type MeetingMode = "interview" | "general";
+
 export interface CustomizableState {
   appIcon: {
     isVisible: boolean;
@@ -18,14 +20,22 @@ export interface CustomizableState {
   screenShare: {
     showOnScreenShare: boolean;
   };
+  meetingMode: {
+    mode: MeetingMode;
+  };
+  userId: {
+    value: string;
+  };
 }
 
 export const DEFAULT_CUSTOMIZABLE_STATE: CustomizableState = {
   appIcon: { isVisible: true },
-  alwaysOnTop: { isEnabled: false },
+  alwaysOnTop: { isEnabled: true }, // Enabled by default
   autostart: { isEnabled: true },
-  cursor: { type: "invisible" },
-  screenShare: { showOnScreenShare: false },
+  cursor: { type: "default" },
+  screenShare: { showOnScreenShare: false }, // Hidden by default
+  meetingMode: { mode: "interview" }, // Default to interview mode
+  userId: { value: "" }, // User ID for meeting creation
 };
 
 /**
@@ -47,9 +57,10 @@ export const getCustomizableState = (): CustomizableState => {
       autostart: parsedState.autostart || DEFAULT_CUSTOMIZABLE_STATE.autostart,
       cursor: parsedState.cursor || DEFAULT_CUSTOMIZABLE_STATE.cursor,
       screenShare: parsedState.screenShare || DEFAULT_CUSTOMIZABLE_STATE.screenShare,
+      meetingMode: parsedState.meetingMode || DEFAULT_CUSTOMIZABLE_STATE.meetingMode,
+      userId: parsedState.userId || DEFAULT_CUSTOMIZABLE_STATE.userId,
     };
   } catch (error) {
-    console.error("Failed to get customizable state:", error);
     return DEFAULT_CUSTOMIZABLE_STATE;
   }
 };
@@ -61,8 +72,7 @@ export const setCustomizableState = (state: CustomizableState): void => {
   try {
     localStorage.setItem(STORAGE_KEYS.CUSTOMIZABLE, JSON.stringify(state));
   } catch (error) {
-    console.error("Failed to save customizable state:", error);
-  }
+    }
 };
 
 /**
@@ -115,6 +125,26 @@ export const updateScreenShareVisibility = (
 ): CustomizableState => {
   const currentState = getCustomizableState();
   const newState = { ...currentState, screenShare: { showOnScreenShare } };
+  setCustomizableState(newState);
+  return newState;
+};
+
+/**
+ * Update meeting mode
+ */
+export const updateMeetingMode = (mode: MeetingMode): CustomizableState => {
+  const currentState = getCustomizableState();
+  const newState = { ...currentState, meetingMode: { mode } };
+  setCustomizableState(newState);
+  return newState;
+};
+
+/**
+ * Update user ID
+ */
+export const updateUserId = (value: string): CustomizableState => {
+  const currentState = getCustomizableState();
+  const newState = { ...currentState, userId: { value } };
   setCustomizableState(newState);
   return newState;
 };

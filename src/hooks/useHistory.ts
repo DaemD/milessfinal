@@ -64,7 +64,6 @@ export function useHistory(): UseHistoryReturn {
       const loadedConversations = await getAllConversations();
       setConversations(loadedConversations);
     } catch (error) {
-      console.error("Failed to load conversations:", error);
       setConversations([]);
     } finally {
       setIsLoading(false);
@@ -104,7 +103,6 @@ export function useHistory(): UseHistoryReturn {
       document.body.removeChild(link);
       URL.revokeObjectURL(url);
     } catch (error) {
-      console.error("Failed to download conversation:", error);
       // Remove from success state if download failed
       setDownloadedConversations((prev) => {
         const newSet = new Set(prev);
@@ -144,8 +142,7 @@ export function useHistory(): UseHistoryReturn {
         })
       );
     } catch (error) {
-      console.error("Failed to delete conversation:", error);
-    } finally {
+      } finally {
       setDeleteConfirm(null);
     }
   };

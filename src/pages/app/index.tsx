@@ -1,28 +1,36 @@
-import { Card, Updater, DragButton, CustomCursor, Button } from "@/components";
-import {
-  SystemAudio,
-  Completion,
-  AudioVisualizer,
-  StatusIndicator,
-} from "./components";
+import { useState } from "react";
+import { Card, Updater, DragButton, Button } from "@/components";
+import { SystemAudio } from "./components/speech";
+import { Completion } from "./components/completion";
+import { StatusIndicator } from "./components/speech/StatusIndicator";
+import { OverlaySettings } from "./components/settings";
 import { useApp } from "@/hooks";
-import { useApp as useAppContext } from "@/contexts";
-import { SparklesIcon } from "lucide-react";
-import { invoke } from "@tauri-apps/api/core";
+import { useMeetingMode } from "@/hooks";
+import { RefreshCwIcon, CheckIcon } from "lucide-react";
 import { ErrorBoundary } from "react-error-boundary";
 import { ErrorLayout } from "@/layouts";
-import { getPlatform } from "@/lib";
+import { startNewMeeting } from "@/lib/meeting-id";
 
 const App = () => {
   const { isHidden, systemAudio } = useApp();
-  const { customizable } = useAppContext();
-  const platform = getPlatform();
+  const { currentMode } = useMeetingMode();
+  const [isCreatingMeeting, setIsCreatingMeeting] = useState(false);
+  const [meetingCreated, setMeetingCreated] = useState(false);
 
-  const openDashboard = async () => {
+  const handleNewMeeting = async () => {
     try {
-      await invoke("open_dashboard");
+      setIsCreatingMeeting(true);
+      setMeetingCreated(false);
+      await startNewMeeting();
+      setMeetingCreated(true);
+      // Reset success indicator after 2 seconds
+      setTimeout(() => {
+        setMeetingCreated(false);
+      }, 2000);
     } catch (error) {
-      console.error("Failed to open dashboard:", error);
+      setMeetingCreated(false);
+    } finally {
+      setIsCreatingMeeting(false);
     }
   };
 
@@ -33,7 +41,7 @@ const App = () => {
       }}
       resetKeys={["app-error"]}
       onReset={() => {
-        console.log("Reset");
+        // Reset error boundary
       }}
     >
       <div
@@ -41,52 +49,53 @@ const App = () => {
           isHidden ? "hidden pointer-events-none" : ""
         }`}
       >
-        <Card className="w-full flex flex-row items-center gap-2 p-2">
+        <Card className="w-full flex flex-row items-center gap-2 p-2 relative">
           <SystemAudio {...systemAudio} />
           {systemAudio?.capturing ? (
-            <div className="flex flex-row items-center gap-2 justify-between w-full">
-              <div className="flex flex-1 items-center gap-2">
-                <AudioVisualizer
-                  stream={systemAudio?.stream}
-                  isRecording={systemAudio?.capturing}
-                />
+            <div className="flex flex-row items-center gap-2 flex-shrink-0">
+              {/* Mode Indicator */}
+              <div className="px-2 py-1 rounded text-xs font-medium bg-muted text-muted-foreground">
+                {currentMode === "interview" ? "Interview" : "Meeting"}
               </div>
-              <div className="flex !w-fit items-center gap-2">
-                <StatusIndicator
-                  setupRequired={systemAudio.setupRequired}
-                  error={systemAudio.error}
-                  isProcessing={systemAudio.isProcessing}
-                  isAIProcessing={systemAudio.isAIProcessing}
-                  capturing={systemAudio.capturing}
-                />
-              </div>
+              <StatusIndicator
+                setupRequired={systemAudio.setupRequired}
+                error={systemAudio.error}
+                isProcessing={systemAudio.isProcessing}
+                isAIProcessing={systemAudio.isAIProcessing}
+                capturing={systemAudio.capturing}
+              />
             </div>
           ) : null}
 
-          <div
-            className={`${
-              systemAudio?.capturing
-                ? "hidden w-full fade-out transition-all duration-300"
-                : "w-full flex flex-row gap-2 items-center"
-            }`}
-          >
+          <div className="w-full flex flex-row gap-2 items-center relative">
             <Completion isHidden={isHidden} />
             <Button
-              size={"icon"}
-              className="cursor-pointer"
-              title="Open Dev Space"
-              onClick={openDashboard}
+              size="icon"
+              className="cursor-pointer relative overflow-visible"
+              title="Start New Meeting"
+              onClick={handleNewMeeting}
+              disabled={isCreatingMeeting}
             >
-              <SparklesIcon className="h-4 w-4" />
+              {isCreatingMeeting ? (
+                <RefreshCwIcon className="h-4 w-4 animate-spin" />
+              ) : meetingCreated ? (
+                <>
+                  <CheckIcon className="h-4 w-4 relative z-10" />
+                  <div className="absolute inset-0 flex items-center justify-center">
+                    <div className="absolute w-8 h-8 rounded-full bg-green-500/30 animate-ping" />
+                    <div className="absolute w-6 h-6 rounded-full bg-green-500/40 animate-ping" style={{ animationDelay: '0.2s' }} />
+                  </div>
+                </>
+              ) : (
+                <RefreshCwIcon className="h-4 w-4" />
+              )}
             </Button>
+            <OverlaySettings />
           </div>
 
           <Updater />
           <DragButton />
         </Card>
-        {customizable.cursor.type === "invisible" && platform !== "linux" ? (
-          <CustomCursor />
-        ) : null}
       </div>
     </ErrorBoundary>
   );

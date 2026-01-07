@@ -86,8 +86,7 @@ export const useSettings = () => {
       await deleteAllConversations();
       setShowDeleteConfirmDialog(false);
     } catch (error) {
-      console.error("Failed to delete all conversations:", error);
-    }
+      }
   };
 
   return {

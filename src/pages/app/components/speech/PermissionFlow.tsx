@@ -36,7 +36,6 @@ export const PermissionFlow = ({
         onPermissionDenied();
       }
     } catch (error) {
-      console.error("Permission check failed:", error);
       setPermissionState("denied");
       onPermissionDenied();
     }
@@ -68,11 +67,9 @@ export const PermissionFlow = ({
             onPermissionDenied();
           }
         } catch (error) {
-          console.error("Permission poll failed:", error);
-        }
+          }
       }, 1000);
     } catch (error) {
-      console.error("Permission request failed:", error);
       setPermissionState("denied");
       onPermissionDenied();
     }
